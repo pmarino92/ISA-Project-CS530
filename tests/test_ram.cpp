@@ -1,11 +1,12 @@
 /**
  * Name: Philip Marino
- * Date: August 24, 2026
+ * Date: August 25, 2026
  * Synopsis: Unit tests for the RAM class. Verifies that a RAM allocates
- *           exactly the requested number of bytes.
+ *           exactly the requested number of bytes with no rounding, padding,
+ *           or minimum size, including the zero-size edge case.
  */
 
-#include "../src/ram.hpp"
+#include "../src/ram.cpp"
 
 #include <cstddef>
 #include <cstdint>

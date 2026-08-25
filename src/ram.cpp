@@ -6,13 +6,25 @@
  * Memory is left uninitialized at construction.
  */
 
-#include "ram.hpp"
-RAM::RAM(std::size_t size)
-    : mem(size)
-{
-}
+#pragma once
 
-std::size_t RAM::size() const
+#include <cstdint>
+#include <cstddef>
+#include <vector>
+
+class RAM
 {
-    return mem.size();
-}
+public:
+    explicit RAM(std::size_t size)
+        : mem(size)
+    {
+    }
+
+    std::size_t size() const
+    {
+        return mem.size();
+    }
+
+private:
+    std::vector<uint8_t> mem;
+};
