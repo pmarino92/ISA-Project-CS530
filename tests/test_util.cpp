@@ -1,18 +1,20 @@
 /**
  * Name: Philip Marino
- * Date: August 25, 2026
- * Synopsis: Unit tests for the shared configuration utilities. Verifies the
+ * Date: August 26, 2026
+ * Synopsis: Unit tests for the shared utility functions. Verifies the
  *           size-suffix parser against the values named in the project
- *           specification, along with malformed input and overflow cases.
+ *           specification, along with malformed input and overflow cases,
+ *           and verifies the sign extension function across the immediate
+ *           widths used by the RISC-V instruction formats.
  */
 
 #include "../src/util.cpp"
 
-#include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <string>
 
-static int failures = 0;
+static uint32_t failures = 0;
 
 static void check(bool condition, const char *label)
 {
@@ -27,18 +29,23 @@ static void check(bool condition, const char *label)
     }
 }
 
-static void check_ok(const char *text, std::size_t expected, const char *label)
+static void check_ok(const char *text, uint64_t expected, const char *label)
 {
-    std::size_t value = 0;
+    uint64_t value = 0;
     bool ok = parse_size(text, value);
     check(ok && value == expected, label);
 }
 
 static void check_bad(const char *text, const char *label)
 {
-    std::size_t value = 12345;
+    uint64_t value = 12345;
     bool ok = parse_size(text, value);
     check(!ok && value == 12345, label);
+}
+
+static void check_extend(uint32_t value, uint32_t sign_bit, uint32_t expected, const char *label)
+{
+    check(sign_extend(value, sign_bit) == expected, label);
 }
 
 static void test_spec_examples()
@@ -71,10 +78,10 @@ static void test_multipliers_are_binary()
 
 static void test_boundaries()
 {
-    check_ok("4G", 4294967296UL, "4G is exactly the 32-bit address space");
+    check_ok("4G", 4294967296ULL, "4G is exactly the 32-bit address space");
     check_bad("5G", "5G exceeds the address space");
     check_bad("4294967297", "one byte past the address space is rejected");
-    check_ok("4294967296", 4294967296UL, "the address space size itself parses");
+    check_ok("4294967296", 4294967296ULL, "the address space size itself parses");
 }
 
 static void test_malformed()
@@ -95,9 +102,73 @@ static void test_malformed()
 
 static void test_out_unchanged_on_failure()
 {
-    std::size_t value = 999;
+    uint64_t value = 999;
     bool ok = parse_size("garbage", value);
     check(!ok && value == 999, "out is left alone when parsing fails");
+}
+
+/* I-type immediates are 12 bits wide, so the sign bit index is 11. */
+static void test_itype_immediates()
+{
+    check_extend(0x000, 11, 0x00000000, "I-type zero stays zero");
+    check_extend(0x001, 11, 0x00000001, "I-type positive one is unchanged");
+    check_extend(0x7FF, 11, 0x000007FF, "I-type largest positive is unchanged");
+    check_extend(0x800, 11, 0xFFFFF800, "I-type most negative extends");
+    check_extend(0xFFF, 11, 0xFFFFFFFF, "I-type negative one extends to all ones");
+    check_extend(0xFFE, 11, 0xFFFFFFFE, "I-type negative two extends");
+}
+
+/* B-type immediates are 13 bits wide, so the sign bit index is 12. */
+static void test_btype_immediates()
+{
+    check_extend(0x0FFF, 12, 0x00000FFF, "B-type largest positive is unchanged");
+    check_extend(0x1000, 12, 0xFFFFF000, "B-type most negative extends");
+    check_extend(0x1FFF, 12, 0xFFFFFFFF, "B-type negative one extends to all ones");
+}
+
+/* U-type immediates are 20 bits wide, so the sign bit index is 19. */
+static void test_utype_immediates()
+{
+    check_extend(0x7FFFF, 19, 0x0007FFFF, "U-type largest positive is unchanged");
+    check_extend(0x80000, 19, 0xFFF80000, "U-type most negative extends");
+    check_extend(0xFFFFF, 19, 0xFFFFFFFF, "U-type negative one extends to all ones");
+}
+
+/* J-type immediates are 21 bits wide, so the sign bit index is 20. */
+static void test_jtype_immediates()
+{
+    check_extend(0x0FFFFF, 20, 0x000FFFFF, "J-type largest positive is unchanged");
+    check_extend(0x100000, 20, 0xFFF00000, "J-type most negative extends");
+    check_extend(0x1FFFFF, 20, 0xFFFFFFFF, "J-type negative one extends to all ones");
+}
+
+static void test_sign_bit_boundaries()
+{
+    check_extend(0x00000000, 31, 0x00000000, "sign bit 31 leaves zero alone");
+    check_extend(0x7FFFFFFF, 31, 0x7FFFFFFF, "sign bit 31 leaves positive alone");
+    check_extend(0x80000000, 31, 0x80000000, "sign bit 31 leaves negative alone");
+    check_extend(0xFFFFFFFF, 31, 0xFFFFFFFF, "sign bit 31 is already 32 bits wide");
+
+    check_extend(0, 0, 0x00000000, "sign bit 0 leaves zero alone");
+    check_extend(1, 0, 0xFFFFFFFF, "sign bit 0 treats one as negative");
+}
+
+static void test_bits_above_sign_are_discarded()
+{
+    check_extend(0xFFFFF7FF, 11, 0x000007FF, "high garbage above a positive is cleared");
+    check_extend(0xFFFFF800, 11, 0xFFFFF800, "high garbage above a negative is rebuilt");
+    check_extend(0x12345001, 11, 0x00000001, "unrelated high bits do not affect the result");
+}
+
+static void test_byte_and_halfword_widths()
+{
+    check_extend(0x7F, 7, 0x0000007F, "byte largest positive is unchanged");
+    check_extend(0x80, 7, 0xFFFFFF80, "byte most negative extends");
+    check_extend(0xFF, 7, 0xFFFFFFFF, "byte negative one extends to all ones");
+
+    check_extend(0x7FFF, 15, 0x00007FFF, "halfword largest positive is unchanged");
+    check_extend(0x8000, 15, 0xFFFF8000, "halfword most negative extends");
+    check_extend(0xFFFF, 15, 0xFFFFFFFF, "halfword negative one extends to all ones");
 }
 
 int main()
@@ -109,6 +180,14 @@ int main()
     test_boundaries();
     test_malformed();
     test_out_unchanged_on_failure();
+
+    test_itype_immediates();
+    test_btype_immediates();
+    test_utype_immediates();
+    test_jtype_immediates();
+    test_sign_bit_boundaries();
+    test_bits_above_sign_are_discarded();
+    test_byte_and_halfword_widths();
 
     if (failures == 0)
     {
