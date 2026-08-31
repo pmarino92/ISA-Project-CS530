@@ -13,7 +13,7 @@ SRC_DIR   = src
 TEST_DIR  = tests
 BUILD_DIR = build
 
-TESTS = $(BUILD_DIR)/test_ram $(BUILD_DIR)/test_util
+TESTS = $(BUILD_DIR)/test_ram $(BUILD_DIR)/test_util $(BUILD_DIR)/test_register_file
 
 all: $(TESTS)
 
@@ -26,10 +26,14 @@ $(BUILD_DIR)/test_ram: $(TEST_DIR)/test_ram.cpp $(SRC_DIR)/ram.cpp | $(BUILD_DIR
 $(BUILD_DIR)/test_util: $(TEST_DIR)/test_util.cpp $(SRC_DIR)/util.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_util.cpp
 
+$(BUILD_DIR)/test_register_file: $(TEST_DIR)/test_register_file.cpp $(SRC_DIR)/register_file.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_register_file.cpp
+
 test: $(TESTS)
 	./$(BUILD_DIR)/test_ram
 	@echo
 	./$(BUILD_DIR)/test_util
+	./$(BUILD_DIR)/test_register_file
 
 asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -o $(BUILD_DIR)/test_ram_asan $(TEST_DIR)/test_ram.cpp
