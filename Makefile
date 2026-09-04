@@ -6,14 +6,18 @@
 #           provides sanitizer targets for catching memory and
 #           undefined-behavior bugs.
 
-CXX      = g++
-CXXFLAGS = -std=c++17 -Wall -Wextra -Werror -g
+CXX       = g++
+CXXFLAGS  = -std=c++17 -Wall -Wextra -Werror -g
+ASANFLAGS = -fsanitize=address,undefined
 
 SRC_DIR   = src
 TEST_DIR  = tests
 BUILD_DIR = build
 
-TESTS = $(BUILD_DIR)/test_ram $(BUILD_DIR)/test_util $(BUILD_DIR)/test_register_file
+TESTS = $(BUILD_DIR)/test_ram \
+        $(BUILD_DIR)/test_util \
+        $(BUILD_DIR)/test_register_file \
+        $(BUILD_DIR)/test_config
 
 all: $(TESTS)
 
@@ -29,18 +33,30 @@ $(BUILD_DIR)/test_util: $(TEST_DIR)/test_util.cpp $(SRC_DIR)/util.cpp | $(BUILD_
 $(BUILD_DIR)/test_register_file: $(TEST_DIR)/test_register_file.cpp $(SRC_DIR)/register_file.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_register_file.cpp
 
+$(BUILD_DIR)/test_config: $(TEST_DIR)/test_config.cpp $(SRC_DIR)/config.cpp $(SRC_DIR)/util.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_config.cpp
+
 test: $(TESTS)
 	./$(BUILD_DIR)/test_ram
 	@echo
 	./$(BUILD_DIR)/test_util
+	@echo
 	./$(BUILD_DIR)/test_register_file
+	@echo
+	./$(BUILD_DIR)/test_config
 
 asan: | $(BUILD_DIR)
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -o $(BUILD_DIR)/test_ram_asan $(TEST_DIR)/test_ram.cpp
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -o $(BUILD_DIR)/test_util_asan $(TEST_DIR)/test_util.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_ram_asan $(TEST_DIR)/test_ram.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_util_asan $(TEST_DIR)/test_util.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_register_file_asan $(TEST_DIR)/test_register_file.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_config_asan $(TEST_DIR)/test_config.cpp
 	./$(BUILD_DIR)/test_ram_asan
 	@echo
 	./$(BUILD_DIR)/test_util_asan
+	@echo
+	./$(BUILD_DIR)/test_register_file_asan
+	@echo
+	./$(BUILD_DIR)/test_config_asan
 
 clean:
 	rm -rf $(BUILD_DIR)
