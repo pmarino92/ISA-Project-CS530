@@ -171,6 +171,75 @@ static void test_byte_and_halfword_widths()
     check_extend(0xFFFF, 15, 0xFFFFFFFF, "halfword negative one extends to all ones");
 }
 
+static void check_hz_ok(const char *text, uint64_t expected, const char *label)
+{
+    uint64_t value = 0;
+    bool ok = parse_frequency(text, value);
+    check(ok && value == expected, label);
+}
+
+static void check_hz_bad(const char *text, const char *label)
+{
+    uint64_t value = 12345;
+    bool ok = parse_frequency(text, value);
+    check(!ok && value == 12345, label);
+}
+
+static void test_frequency_defaults()
+{
+    check_hz_ok("100", 100, "the default 100 parses as 100 hertz");
+    check_hz_ok("0", 0, "zero hertz parses");
+    check_hz_ok("1", 1, "one hertz parses");
+}
+
+static void test_frequency_multipliers_are_decimal()
+{
+    check_hz_ok("1K", 1000, "1K is 1000 hertz, not 1024");
+    check_hz_ok("1M", 1000000, "1M is one million hertz");
+    check_hz_ok("1G", 1000000000, "1G is one billion hertz");
+    check_hz_ok("100M", 100000000, "100M is one hundred million hertz");
+}
+
+static void test_frequency_lowercase_suffix()
+{
+    check_hz_ok("1k", 1000, "lowercase k accepted");
+    check_hz_ok("2m", 2000000, "lowercase m accepted");
+    check_hz_ok("3g", 3000000000, "lowercase g accepted");
+}
+
+static void test_frequency_boundaries()
+{
+    check_hz_ok("4294967295", 4294967295ULL, "the largest 32-bit frequency parses");
+    check_hz_bad("4294967296", "one past the 32-bit limit is rejected");
+    check_hz_bad("5G", "5G exceeds the frequency limit");
+    check_hz_ok("4G", 4000000000ULL, "4G fits in 32 bits");
+}
+
+static void test_frequency_malformed()
+{
+    check_hz_bad("", "empty string is rejected");
+    check_hz_bad("M", "suffix with no digits is rejected");
+    check_hz_bad("1X", "unknown suffix is rejected");
+    check_hz_bad("1MHz", "multi-character suffix is rejected");
+    check_hz_bad("1.5M", "decimal point is rejected");
+    check_hz_bad("-100", "negative value is rejected");
+    check_hz_bad(" 100", "leading whitespace is rejected");
+    check_hz_bad("100 ", "trailing whitespace is rejected");
+    check_hz_bad("abc", "non-numeric input is rejected");
+}
+
+static void test_frequency_differs_from_size()
+{
+    uint64_t hz = 0;
+    uint64_t bytes = 0;
+
+    parse_frequency("1K", hz);
+    parse_size("1K", bytes);
+
+    check(hz == 1000 && bytes == 1024,
+          "the same suffix means 1000 for frequency and 1024 for size");
+}
+
 int main()
 {
     test_spec_examples();
@@ -188,6 +257,13 @@ int main()
     test_sign_bit_boundaries();
     test_bits_above_sign_are_discarded();
     test_byte_and_halfword_widths();
+
+    test_frequency_defaults();
+    test_frequency_multipliers_are_decimal();
+    test_frequency_lowercase_suffix();
+    test_frequency_boundaries();
+    test_frequency_malformed();
+    test_frequency_differs_from_size();
 
     if (failures == 0)
     {
