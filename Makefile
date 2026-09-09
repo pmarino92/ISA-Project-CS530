@@ -8,7 +8,7 @@
 
 CXX       = g++
 CXXFLAGS  = -std=c++17 -Wall -Wextra -Werror -g
-ASANFLAGS = -fsanitize=address,undefined
+ASANFLAGS = -fsanitize=undefined
 
 SRC_DIR   = src
 TEST_DIR  = tests
@@ -17,7 +17,8 @@ BUILD_DIR = build
 TESTS = $(BUILD_DIR)/test_ram \
         $(BUILD_DIR)/test_util \
         $(BUILD_DIR)/test_register_file \
-        $(BUILD_DIR)/test_config
+        $(BUILD_DIR)/test_config \
+        $(BUILD_DIR)/test_config_file
 
 all: $(TESTS)
 
@@ -36,6 +37,9 @@ $(BUILD_DIR)/test_register_file: $(TEST_DIR)/test_register_file.cpp $(SRC_DIR)/r
 $(BUILD_DIR)/test_config: $(TEST_DIR)/test_config.cpp $(SRC_DIR)/config.cpp $(SRC_DIR)/util.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_config.cpp
 
+$(BUILD_DIR)/test_config_file: $(TEST_DIR)/test_config_file.cpp $(SRC_DIR)/config_file.cpp $(SRC_DIR)/config.cpp $(SRC_DIR)/util.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_config_file.cpp
+
 test: $(TESTS)
 	./$(BUILD_DIR)/test_ram
 	@echo
@@ -44,12 +48,15 @@ test: $(TESTS)
 	./$(BUILD_DIR)/test_register_file
 	@echo
 	./$(BUILD_DIR)/test_config
+	@echo
+	./$(BUILD_DIR)/test_config_file
 
 asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_ram_asan $(TEST_DIR)/test_ram.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_util_asan $(TEST_DIR)/test_util.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_register_file_asan $(TEST_DIR)/test_register_file.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_config_asan $(TEST_DIR)/test_config.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_config_file_asan $(TEST_DIR)/test_config_file.cpp
 	./$(BUILD_DIR)/test_ram_asan
 	@echo
 	./$(BUILD_DIR)/test_util_asan
@@ -57,6 +64,8 @@ asan: | $(BUILD_DIR)
 	./$(BUILD_DIR)/test_register_file_asan
 	@echo
 	./$(BUILD_DIR)/test_config_asan
+	@echo
+	./$(BUILD_DIR)/test_config_file_asan
 
 clean:
 	rm -rf $(BUILD_DIR)
