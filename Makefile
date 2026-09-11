@@ -3,8 +3,7 @@
 # Synopsis: Build rules for the RISC-V virtual machine. Test files include
 #           the sources they exercise directly, so each test compiles as a
 #           single translation unit. Compiles with warnings as errors, and
-#           provides sanitizer targets for catching memory and
-#           undefined-behavior bugs.
+#           provides a sanitizer target for catching undefined behavior.
 
 CXX       = g++
 CXXFLAGS  = -std=c++17 -Wall -Wextra -Werror -g
@@ -19,12 +18,23 @@ TESTS = $(BUILD_DIR)/test_ram \
         $(BUILD_DIR)/test_register_file \
         $(BUILD_DIR)/test_config \
         $(BUILD_DIR)/test_config_file \
-		$(BUILD_DIR)/test_command_line
+        $(BUILD_DIR)/test_command_line \
+        $(BUILD_DIR)/test_resolve_config
 
-all: $(TESTS)
+CONFIG_SOURCES = $(SRC_DIR)/resolve_config.cpp \
+                 $(SRC_DIR)/config_convert.cpp \
+                 $(SRC_DIR)/command_line.cpp \
+                 $(SRC_DIR)/config_file.cpp \
+                 $(SRC_DIR)/config.cpp \
+                 $(SRC_DIR)/util.cpp
+
+all: $(TESTS) $(BUILD_DIR)/vm
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
+
+$(BUILD_DIR)/vm: $(SRC_DIR)/main.cpp $(CONFIG_SOURCES) | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(SRC_DIR)/main.cpp
 
 $(BUILD_DIR)/test_ram: $(TEST_DIR)/test_ram.cpp $(SRC_DIR)/ram.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_ram.cpp
@@ -44,6 +54,11 @@ $(BUILD_DIR)/test_config_file: $(TEST_DIR)/test_config_file.cpp $(SRC_DIR)/confi
 $(BUILD_DIR)/test_command_line: $(TEST_DIR)/test_command_line.cpp $(SRC_DIR)/command_line.cpp $(SRC_DIR)/config.cpp $(SRC_DIR)/util.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_command_line.cpp
 
+$(BUILD_DIR)/test_resolve_config: $(TEST_DIR)/test_resolve_config.cpp $(CONFIG_SOURCES) | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_resolve_config.cpp
+
+vm: $(BUILD_DIR)/vm
+
 test: $(TESTS)
 	./$(BUILD_DIR)/test_ram
 	@echo
@@ -56,6 +71,8 @@ test: $(TESTS)
 	./$(BUILD_DIR)/test_config_file
 	@echo
 	./$(BUILD_DIR)/test_command_line
+	@echo
+	./$(BUILD_DIR)/test_resolve_config
 
 asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_ram_asan $(TEST_DIR)/test_ram.cpp
@@ -63,8 +80,8 @@ asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_register_file_asan $(TEST_DIR)/test_register_file.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_config_asan $(TEST_DIR)/test_config.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_config_file_asan $(TEST_DIR)/test_config_file.cpp
-	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_command_line__asan $(TEST_DIR)/test_command_line.cpp
-
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_command_line_asan $(TEST_DIR)/test_command_line.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_resolve_config_asan $(TEST_DIR)/test_resolve_config.cpp
 	./$(BUILD_DIR)/test_ram_asan
 	@echo
 	./$(BUILD_DIR)/test_util_asan
@@ -76,8 +93,10 @@ asan: | $(BUILD_DIR)
 	./$(BUILD_DIR)/test_config_file_asan
 	@echo
 	./$(BUILD_DIR)/test_command_line_asan
+	@echo
+	./$(BUILD_DIR)/test_resolve_config_asan
 
 clean:
 	rm -rf $(BUILD_DIR)
 
-.PHONY: all test asan clean
+.PHONY: all vm test asan clean
