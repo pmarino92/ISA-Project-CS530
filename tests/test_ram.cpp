@@ -1,18 +1,19 @@
 /**
  * Name: Philip Marino
- * Date: August 25, 2026
+ * Date: September 11, 2026
  * Synopsis: Unit tests for the RAM class. Verifies that a RAM allocates
- *           exactly the requested number of bytes with no rounding, padding,
- *           or minimum size, including the zero-size edge case.
+ *           exactly the requested number of bytes, that the physical
+ *           address indexes the byte at that offset, that multi-byte
+ *           accesses are assembled little-endian, and that out-of-bounds
+ *           and bad-size accesses are rejected without touching memory.
  */
 
 #include "../src/ram.cpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <iostream>
 
-static int failures = 0;
+static uint32_t failures = 0;
 
 static void check(bool condition, const char *label)
 {
@@ -45,10 +46,180 @@ static void test_zero_size()
     check(empty.size() == 0, "zero size is allowed and reports 0");
 }
 
+static void test_byte_access()
+{
+    RAM ram(1024);
+    uint32_t value = 0;
+
+    check(ram.write(0, 1, 0xAB), "a byte write at address 0 succeeds");
+    check(ram.read(0, 1, value) && value == 0xAB, "the byte reads back");
+
+    check(ram.write(31, 1, 0xCD), "a byte write at address 0x1F succeeds");
+    check(ram.read(31, 1, value) && value == 0xCD, "address 0x1F holds its own byte");
+    check(ram.read(30, 1, value) && value == 0, "the byte before it is untouched");
+    check(ram.read(32, 1, value) && value == 0, "the byte after it is untouched");
+}
+
+static void test_byte_write_masks_to_one_byte()
+{
+    RAM ram(1024);
+    uint32_t value = 0;
+
+    ram.write(10, 1, 0xFFFFFFAB);
+
+    check(ram.read(10, 1, value) && value == 0xAB, "only the low byte is stored");
+    check(ram.read(11, 1, value) && value == 0, "the next byte is not disturbed");
+}
+
+static void test_halfword_is_little_endian()
+{
+    RAM ram(1024);
+    uint32_t value = 0;
+
+    ram.write(0, 2, 0x1234);
+
+    check(ram.read(0, 1, value) && value == 0x34, "the low byte lands first");
+    check(ram.read(1, 1, value) && value == 0x12, "the high byte lands second");
+    check(ram.read(0, 2, value) && value == 0x1234, "the halfword reads back whole");
+}
+
+static void test_word_is_little_endian()
+{
+    RAM ram(1024);
+    uint32_t value = 0;
+
+    ram.write(0, 4, 0xDEADBEEF);
+
+    check(ram.read(0, 1, value) && value == 0xEF, "byte 0 is the least significant");
+    check(ram.read(1, 1, value) && value == 0xBE, "byte 1 is next");
+    check(ram.read(2, 1, value) && value == 0xAD, "byte 2 is next");
+    check(ram.read(3, 1, value) && value == 0xDE, "byte 3 is the most significant");
+    check(ram.read(0, 4, value) && value == 0xDEADBEEF, "the word reads back whole");
+}
+
+static void test_bytes_assemble_into_larger_reads()
+{
+    RAM ram(1024);
+    uint32_t value = 0;
+
+    ram.write(0, 1, 0x78);
+    ram.write(1, 1, 0x56);
+    ram.write(2, 1, 0x34);
+    ram.write(3, 1, 0x12);
+
+    check(ram.read(0, 2, value) && value == 0x5678, "two bytes read as a halfword");
+    check(ram.read(0, 4, value) && value == 0x12345678, "four bytes read as a word");
+}
+
+static void test_unaligned_access()
+{
+    RAM ram(1024);
+    uint32_t value = 0;
+
+    // RISC-V permits unaligned accesses, so an odd address is legal.
+    check(ram.write(1, 4, 0xAABBCCDD), "a word write at an odd address succeeds");
+    check(ram.read(1, 4, value) && value == 0xAABBCCDD, "the unaligned word reads back");
+    check(ram.read(0, 1, value) && value == 0, "the byte before it is untouched");
+}
+
+static void test_memory_starts_empty()
+{
+    RAM ram(64);
+    uint32_t value = 0xFFFFFFFF;
+
+    bool all_zero = true;
+    for (uint32_t i = 0; i < 64; i += 1)
+    {
+        ram.read(i, 1, value);
+        if (value != 0)
+        {
+            all_zero = false;
+        }
+    }
+
+    check(all_zero, "memory holds no program before the ELF is loaded");
+}
+
+static void test_out_of_bounds_is_rejected()
+{
+    RAM ram(100);
+    uint32_t value = 0;
+
+    check(!ram.read(100, 1, value), "a read one byte past the end is rejected");
+    check(!ram.write(100, 1, 0xAB), "a write one byte past the end is rejected");
+
+    check(ram.read(99, 1, value), "the last byte is readable");
+    check(ram.write(99, 1, 0xAB), "the last byte is writable");
+
+    // A four byte access needs all four bytes inside the allocation.
+    check(!ram.read(97, 4, value), "a word straddling the end is rejected");
+    check(ram.read(96, 4, value), "a word ending exactly at the end is allowed");
+}
+
+static void test_address_wraparound_is_rejected()
+{
+    RAM ram(1024);
+    uint32_t value = 0;
+
+    // Adding the size to an address near the top of the address space
+    // would wrap in 32 bits and could look in bounds.
+    check(!ram.read(0xFFFFFFFE, 4, value), "a read that would wrap is rejected");
+    check(!ram.write(0xFFFFFFFE, 4, 0xAB), "a write that would wrap is rejected");
+}
+
+static void test_bad_size_is_rejected()
+{
+    RAM ram(1024);
+    uint32_t value = 0;
+
+    check(!ram.read(0, 0, value), "a zero byte read is rejected");
+    check(!ram.read(0, 3, value), "a three byte read is rejected");
+    check(!ram.read(0, 8, value), "an eight byte read is rejected");
+
+    check(!ram.write(0, 0, 0xAB), "a zero byte write is rejected");
+    check(!ram.write(0, 3, 0xAB), "a three byte write is rejected");
+}
+
+static void test_rejected_access_leaves_memory_alone()
+{
+    RAM ram(100);
+    uint32_t value = 0;
+
+    ram.write(96, 4, 0x11223344);
+
+    // This write straddles the end and must not lay down a partial value.
+    ram.write(98, 4, 0xFFFFFFFF);
+
+    check(ram.read(96, 4, value) && value == 0x11223344,
+          "a rejected write does not partially overwrite memory");
+}
+
+static void test_rejected_read_leaves_value_alone()
+{
+    RAM ram(100);
+    uint32_t value = 0x12345678;
+
+    ram.read(500, 4, value);
+
+    check(value == 0x12345678, "a rejected read does not disturb the destination");
+}
+
 int main()
 {
     test_exact_size();
     test_zero_size();
+    test_byte_access();
+    test_byte_write_masks_to_one_byte();
+    test_halfword_is_little_endian();
+    test_word_is_little_endian();
+    test_bytes_assemble_into_larger_reads();
+    test_unaligned_access();
+    test_memory_starts_empty();
+    test_out_of_bounds_is_rejected();
+    test_address_wraparound_is_rejected();
+    test_bad_size_is_rejected();
+    test_rejected_access_leaves_memory_alone();
+    test_rejected_read_leaves_value_alone();
 
     if (failures == 0)
     {
