@@ -6,6 +6,9 @@
  *           address indexes the byte at that offset, that multi-byte
  *           accesses are assembled little-endian, and that out-of-bounds
  *           and bad-size accesses are rejected without touching memory.
+ *           The allocation is uninitialized by design, so no test reads a
+ *           byte it has not written first; neighbor checks seed known
+ *           values rather than assuming zeros.
  */
 
 #include "../src/ram.cpp"
@@ -25,6 +28,16 @@ static void check(bool condition, const char *label)
     {
         std::cout << "FAIL: " << label << "\n";
         failures += 1;
+    }
+}
+
+// Fills a range with a known byte so a test can tell a deliberate write
+// apart from whatever the uninitialized allocation happened to hold.
+static void seed(RAM &ram, uint32_t address, uint32_t length, uint8_t filler)
+{
+    for (uint32_t i = 0; i < length; i += 1)
+    {
+        ram.write(address + i, 1, filler);
     }
 }
 
@@ -53,11 +66,22 @@ static void test_byte_access()
 
     check(ram.write(0, 1, 0xAB), "a byte write at address 0 succeeds");
     check(ram.read(0, 1, value) && value == 0xAB, "the byte reads back");
+}
 
-    check(ram.write(31, 1, 0xCD), "a byte write at address 0x1F succeeds");
+static void test_address_indexes_its_own_byte()
+{
+    RAM ram(1024);
+    uint32_t value = 0;
+
+    // Seed the neighbors so their values are known, then confirm writing
+    // address 0x1F touches that byte and nothing around it.
+    seed(ram, 30, 3, 0x55);
+
+    ram.write(31, 1, 0xCD);
+
     check(ram.read(31, 1, value) && value == 0xCD, "address 0x1F holds its own byte");
-    check(ram.read(30, 1, value) && value == 0, "the byte before it is untouched");
-    check(ram.read(32, 1, value) && value == 0, "the byte after it is untouched");
+    check(ram.read(30, 1, value) && value == 0x55, "the byte before it is untouched");
+    check(ram.read(32, 1, value) && value == 0x55, "the byte after it is untouched");
 }
 
 static void test_byte_write_masks_to_one_byte()
@@ -65,10 +89,12 @@ static void test_byte_write_masks_to_one_byte()
     RAM ram(1024);
     uint32_t value = 0;
 
+    seed(ram, 10, 2, 0x55);
+
     ram.write(10, 1, 0xFFFFFFAB);
 
     check(ram.read(10, 1, value) && value == 0xAB, "only the low byte is stored");
-    check(ram.read(11, 1, value) && value == 0, "the next byte is not disturbed");
+    check(ram.read(11, 1, value) && value == 0x55, "the next byte is not disturbed");
 }
 
 static void test_halfword_is_little_endian()
@@ -116,28 +142,37 @@ static void test_unaligned_access()
     RAM ram(1024);
     uint32_t value = 0;
 
+    seed(ram, 0, 6, 0x55);
+
     // RISC-V permits unaligned accesses, so an odd address is legal.
     check(ram.write(1, 4, 0xAABBCCDD), "a word write at an odd address succeeds");
     check(ram.read(1, 4, value) && value == 0xAABBCCDD, "the unaligned word reads back");
-    check(ram.read(0, 1, value) && value == 0, "the byte before it is untouched");
+    check(ram.read(0, 1, value) && value == 0x55, "the byte before it is untouched");
+    check(ram.read(5, 1, value) && value == 0x55, "the byte after it is untouched");
 }
 
-static void test_memory_starts_empty()
+static void test_writes_do_not_leak_across_addresses()
 {
-    RAM ram(64);
-    uint32_t value = 0xFFFFFFFF;
+    RAM ram(1024);
+    uint32_t value = 0;
 
-    bool all_zero = true;
-    for (uint32_t i = 0; i < 64; i += 1)
+    // Give every byte in a small window a distinct value, then confirm
+    // each one reads back as its own.
+    for (uint32_t i = 0; i < 16; i += 1)
     {
-        ram.read(i, 1, value);
-        if (value != 0)
+        ram.write(100 + i, 1, i);
+    }
+
+    bool all_match = true;
+    for (uint32_t i = 0; i < 16; i += 1)
+    {
+        if (!ram.read(100 + i, 1, value) || value != i)
         {
-            all_zero = false;
+            all_match = false;
         }
     }
 
-    check(all_zero, "memory holds no program before the ELF is loaded");
+    check(all_match, "each address keeps the byte written to it");
 }
 
 static void test_out_of_bounds_is_rejected()
@@ -148,12 +183,13 @@ static void test_out_of_bounds_is_rejected()
     check(!ram.read(100, 1, value), "a read one byte past the end is rejected");
     check(!ram.write(100, 1, 0xAB), "a write one byte past the end is rejected");
 
-    check(ram.read(99, 1, value), "the last byte is readable");
     check(ram.write(99, 1, 0xAB), "the last byte is writable");
+    check(ram.read(99, 1, value) && value == 0xAB, "the last byte is readable");
 
     // A four byte access needs all four bytes inside the allocation.
     check(!ram.read(97, 4, value), "a word straddling the end is rejected");
-    check(ram.read(96, 4, value), "a word ending exactly at the end is allowed");
+    check(ram.write(96, 4, 0x11223344), "a word ending exactly at the end is allowed");
+    check(ram.read(96, 4, value) && value == 0x11223344, "that word reads back");
 }
 
 static void test_address_wraparound_is_rejected()
@@ -178,6 +214,7 @@ static void test_bad_size_is_rejected()
 
     check(!ram.write(0, 0, 0xAB), "a zero byte write is rejected");
     check(!ram.write(0, 3, 0xAB), "a three byte write is rejected");
+    check(!ram.write(0, 8, 0xAB), "an eight byte write is rejected");
 }
 
 static void test_rejected_access_leaves_memory_alone()
@@ -204,22 +241,53 @@ static void test_rejected_read_leaves_value_alone()
     check(value == 0x12345678, "a rejected read does not disturb the destination");
 }
 
+static void test_every_byte_is_reachable()
+{
+    RAM ram(256);
+    uint32_t value = 0;
+
+    // Walk the whole allocation to confirm the last byte is as reachable
+    // as the first, and that nothing is trimmed off either end.
+    bool all_writable = true;
+    for (uint32_t i = 0; i < 256; i += 1)
+    {
+        if (!ram.write(i, 1, 0xA5))
+        {
+            all_writable = false;
+        }
+    }
+
+    bool all_readable = true;
+    for (uint32_t i = 0; i < 256; i += 1)
+    {
+        if (!ram.read(i, 1, value) || value != 0xA5)
+        {
+            all_readable = false;
+        }
+    }
+
+    check(all_writable, "every address in the allocation accepts a write");
+    check(all_readable, "every address in the allocation reads back");
+}
+
 int main()
 {
     test_exact_size();
     test_zero_size();
     test_byte_access();
+    test_address_indexes_its_own_byte();
     test_byte_write_masks_to_one_byte();
     test_halfword_is_little_endian();
     test_word_is_little_endian();
     test_bytes_assemble_into_larger_reads();
     test_unaligned_access();
-    test_memory_starts_empty();
+    test_writes_do_not_leak_across_addresses();
     test_out_of_bounds_is_rejected();
     test_address_wraparound_is_rejected();
     test_bad_size_is_rejected();
     test_rejected_access_leaves_memory_alone();
     test_rejected_read_leaves_value_alone();
+    test_every_byte_is_reachable();
 
     if (failures == 0)
     {

@@ -9,19 +9,20 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
+#include <memory>
 
 class RAM
 {
 public:
     explicit RAM(uint32_t size)
-        : mem(size)
+        : mem(new uint8_t[size]),
+          bytes(size)
     {
     }
 
     uint64_t size() const
     {
-        return mem.size();
+        return bytes;
     }
 
     /*
@@ -31,9 +32,9 @@ public:
      * Returns false without touching value when the size is NOT 1, 2, or 4
      * or when the access would run past end of memory.
      */
-    bool read(uint32_t address, uint32_t bytes, uint32_t &value) const
+    bool read(uint32_t address, uint32_t access_bytes, uint32_t &value) const
     {
-        if (!is_valid_access(address, bytes))
+        if (!is_valid_access(address, access_bytes))
         {
             return false;
         }
@@ -41,7 +42,7 @@ public:
         // assemble bytes little endian
         // byte at address itself is least significant each later bytes shifts 8 bits higher
         uint32_t result = 0;
-        for (uint32_t i = 0; i < bytes; i += 1)
+        for (uint32_t i = 0; i < access_bytes; i += 1)
         {
             // cast first so the byte has room to shift
             // a uint8_t shifted left by 24 would overflow to zero
@@ -61,16 +62,16 @@ public:
      * anything when the size is not 1, 2, or 4, or when the access would
      * run past the end of memory.
      */
-    bool write(uint32_t address, uint32_t bytes, uint32_t value)
+    bool write(uint32_t address, uint32_t access_bytes, uint32_t value)
     {
-        if (!is_valid_access(address, bytes))
+        if (!is_valid_access(address, access_bytes))
         {
             return false;
         }
 
         // lay the bytes down little-endian, pulling each one out of the
         // value by shifting it down and masking off everything above it
-        for (uint32_t i = 0; i < bytes; i += 1)
+        for (uint32_t i = 0; i < access_bytes; i += 1)
         {
             mem[address + i] = static_cast<uint8_t>((value >> (i * 8)) & 0xFF);
         }
@@ -79,17 +80,18 @@ public:
     }
 
 private:
-    std::vector<uint8_t> mem;
+    std::unique_ptr<uint8_t[]> mem;
+    uint64_t bytes;
 
     // access must be 1, 2, or 4 bytes and sit entirely inside allocation
-    bool is_valid_access(uint32_t address, uint32_t bytes) const
+    bool is_valid_access(uint32_t address, uint32_t access_bytes) const
     {
-        if (bytes != 1 && bytes != 2 && bytes != 4)
+        if (access_bytes != 1 && access_bytes != 2 && access_bytes != 4)
         {
             return false;
         }
 
-        return is_in_bounds(address, bytes);
+        return is_in_bounds(address, access_bytes);
     }
 
     // checked in 64 bits so that address near the top of the address space
@@ -97,6 +99,6 @@ private:
     bool is_in_bounds(uint32_t address, uint32_t length) const
     {
         uint64_t last = static_cast<uint64_t>(address) + length;
-        return last <= mem.size();
+        return last <= bytes;
     }
 };
