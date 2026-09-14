@@ -16,6 +16,8 @@ BUILD_DIR = build
 TESTS = $(BUILD_DIR)/test_ram \
         $(BUILD_DIR)/test_util \
         $(BUILD_DIR)/test_register_file \
+        $(BUILD_DIR)/test_csr \
+        $(BUILD_DIR)/test_machine \
         $(BUILD_DIR)/test_config \
         $(BUILD_DIR)/test_config_file \
         $(BUILD_DIR)/test_command_line \
@@ -28,12 +30,18 @@ CONFIG_SOURCES = $(SRC_DIR)/resolve_config.cpp \
                  $(SRC_DIR)/config.cpp \
                  $(SRC_DIR)/util.cpp
 
+MACHINE_SOURCES = $(SRC_DIR)/machine.cpp \
+                  $(SRC_DIR)/csr.cpp \
+                  $(SRC_DIR)/ram.cpp \
+                  $(SRC_DIR)/register_file.cpp \
+                  $(SRC_DIR)/config.cpp
+
 all: $(TESTS) $(BUILD_DIR)/vm
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
-$(BUILD_DIR)/vm: $(SRC_DIR)/main.cpp $(CONFIG_SOURCES) | $(BUILD_DIR)
+$(BUILD_DIR)/vm: $(SRC_DIR)/main.cpp $(MACHINE_SOURCES) $(CONFIG_SOURCES) | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(SRC_DIR)/main.cpp
 
 $(BUILD_DIR)/test_ram: $(TEST_DIR)/test_ram.cpp $(SRC_DIR)/ram.cpp | $(BUILD_DIR)
@@ -44,6 +52,12 @@ $(BUILD_DIR)/test_util: $(TEST_DIR)/test_util.cpp $(SRC_DIR)/util.cpp | $(BUILD_
 
 $(BUILD_DIR)/test_register_file: $(TEST_DIR)/test_register_file.cpp $(SRC_DIR)/register_file.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_register_file.cpp
+
+$(BUILD_DIR)/test_csr: $(TEST_DIR)/test_csr.cpp $(SRC_DIR)/csr.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_csr.cpp
+
+$(BUILD_DIR)/test_machine: $(TEST_DIR)/test_machine.cpp $(MACHINE_SOURCES) | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_machine.cpp
 
 $(BUILD_DIR)/test_config: $(TEST_DIR)/test_config.cpp $(SRC_DIR)/config.cpp $(SRC_DIR)/util.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_config.cpp
@@ -66,6 +80,10 @@ test: $(TESTS)
 	@echo
 	./$(BUILD_DIR)/test_register_file
 	@echo
+	./$(BUILD_DIR)/test_csr
+	@echo
+	./$(BUILD_DIR)/test_machine
+	@echo
 	./$(BUILD_DIR)/test_config
 	@echo
 	./$(BUILD_DIR)/test_config_file
@@ -78,6 +96,8 @@ asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_ram_asan $(TEST_DIR)/test_ram.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_util_asan $(TEST_DIR)/test_util.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_register_file_asan $(TEST_DIR)/test_register_file.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_csr_asan $(TEST_DIR)/test_csr.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_machine_asan $(TEST_DIR)/test_machine.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_config_asan $(TEST_DIR)/test_config.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_config_file_asan $(TEST_DIR)/test_config_file.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_command_line_asan $(TEST_DIR)/test_command_line.cpp
@@ -87,6 +107,10 @@ asan: | $(BUILD_DIR)
 	./$(BUILD_DIR)/test_util_asan
 	@echo
 	./$(BUILD_DIR)/test_register_file_asan
+	@echo
+	./$(BUILD_DIR)/test_csr_asan
+	@echo
+	./$(BUILD_DIR)/test_machine_asan
 	@echo
 	./$(BUILD_DIR)/test_config_asan
 	@echo

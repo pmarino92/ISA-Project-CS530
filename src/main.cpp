@@ -1,20 +1,17 @@
 /**
  * Name: Philip Marino
- * Date: September 7, 2026
+ * Date: September 13, 2026
  * Synopsis: Entry point for the virtual machine. Resolves the machine
  *           configuration from the command line and the configuration
- *           file, reporting any fatal error and stopping. The machine
- *           itself is built from the resolved configuration and never
- *           sees a raw configuration string.
+ *           file, reporting any fatal error and stopping. The machine is
+ *           then built from the resolved configuration and never sees a
+ *           raw configuration string.
  */
 
-#include "util.cpp"
-#include "config.cpp"
-#include "config_file.cpp"
-#include "command_line.cpp"
-#include "config_convert.cpp"
+#include "machine.cpp"
 #include "resolve_config.cpp"
 
+#include <iomanip>
 #include <iostream>
 #include <string>
 
@@ -29,15 +26,36 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    Machine machine(config);
+
     std::cout << "input file:    " << config.input_file << "\n";
     std::cout << "output file:   " << config.output_file << "\n";
-    std::cout << "memory size:   " << config.memory_size << " bytes\n";
-    std::cout << "harts:         " << config.hart_count << "\n";
+    std::cout << "memory size:   " << machine.memory().size() << " bytes\n";
+    std::cout << "harts:         " << machine.hart_count() << "\n";
     std::cout << "frequency:     " << config.frequency << " Hz\n";
-    std::cout << "cache levels:  " << config.cache_levels << "\n";
     std::cout << "RV32M:         " << (config.rv32m_enabled ? "on" : "off") << "\n";
     std::cout << "RV32A:         " << (config.rv32a_enabled ? "on" : "off") << "\n";
     std::cout << "MMU:           " << (config.mmu_enabled ? "on" : "off") << "\n";
+
+    std::cout << "\n";
+
+    for (uint32_t i = 0; i < machine.hart_count(); i += 1)
+    {
+        Hart &h = machine.hart(i);
+
+        uint32_t hart_id = 0;
+        uint32_t satp = 0;
+        h.control_registers().read(CSR_MHARTID, hart_id);
+        h.control_registers().read(CSR_SATP, satp);
+
+        std::cout << "hart " << i
+                  << ": mhartid=" << hart_id
+                  << " pc=0x" << std::hex << std::setw(8) << std::setfill('0')
+                  << h.program_counter() << std::dec << std::setfill(' ')
+                  << " satp=" << satp
+                  << " x0=" << h.registers().read(0)
+                  << "\n";
+    }
 
     return 0;
 }
