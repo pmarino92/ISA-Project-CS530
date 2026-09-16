@@ -9,7 +9,7 @@
  *           counter, and its control and status registers. Memory is the
  *           only thing shared between them.
  */
-
+#pragma once
 #include "config.cpp"
 #include "csr.cpp"
 #include "ram.cpp"

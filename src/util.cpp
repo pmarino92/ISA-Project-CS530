@@ -49,7 +49,7 @@ bool parse_size(const std::string &argument, uint64_t &out)
         return false;
     }
 
-    uint32_t suffix_len = argument.size() - digit_count;
+    uint32_t suffix_len = length - digit_count;
     if (suffix_len > 1)
     {
         return false;
@@ -149,7 +149,7 @@ bool parse_frequency(const std::string &argument, uint64_t &out)
     }
 
     // convert KMG to a number of hertz
-    uint32_t multiplier = 1;
+    uint64_t multiplier = 1;
     if (suffix_len == 1)
     {
         char suffix = argument[digit_count];

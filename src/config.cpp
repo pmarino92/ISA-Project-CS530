@@ -144,11 +144,11 @@ std::map<std::string, std::string> default_config_map()
 {
     std::map<std::string, std::string> config;
 
-    config["f"] = "",
-    config["i"] = "",
-    config["o"] = "-",
-    config["m"] = "on",
-    config["a"] = "on",
+    config["f"] = "";
+    config["i"] = "";
+    config["o"] = "-";
+    config["m"] = "on";
+    config["a"] = "on";
     config["mem"] = "1M";
     config["harts"] = "4";
     config["hz"] = "100";
