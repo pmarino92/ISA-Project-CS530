@@ -14,7 +14,7 @@
 class RAM
 {
 public:
-    explicit RAM(uint32_t size)
+    explicit RAM(uint64_t size)
         : mem(new uint8_t[size]),
           bytes(size)
     {
