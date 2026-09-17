@@ -68,13 +68,13 @@ for the size and frequency suffix parsers
 ### All switches parse
 
 Every switch in the specification's table is a key in `default_config_map`
-in `config.cpp` (line 137). All 30 keys are assigned on lines 141-175.
+in `config.cpp` (line 143). All 30 keys are assigned on lines 147-181.
 
 `parse_command_line` in `command_line.cpp` (line 52) strips the leading
 dash from each argument (line 64) and looks the result up in that map (line 65).
 
 Fatal errors: an argument not attached to a switch (line 58), an
-unknown switch (line 64), and a switch with no value (line 70).
+unknown switch (line 65), and a switch with no value (line 71).
 
 ### Config file parses
 
@@ -82,14 +82,14 @@ unknown switch (line 64), and a switch with no value (line 70).
 
 - **`#` comments** — `strip_comment` (line 31) drops everything from the
   first `#` to the end of the line. It runs before the key and value are
-  split (line 89), so an inline comment cannot end up attached to a
+  split (line 101), so an inline comment cannot end up attached to a
   value, and a line that is entirely a comment becomes empty.
 - **Whitespace-separated key/value** — the key runs to the first space or
-  tab (line 99) and the value is everything after it (line 109), with
+  tab (line 101) and the value is everything after it (line 110), with
   surrounding whitespace removed by `trim` (line 50). Any number of
   spaces or tabs between them is accepted.
 - **Ignored lines** — a line that is empty after comment stripping and
-  trimming is skipped (line 93). This covers blank lines and lines made
+  trimming is skipped (line 94). This covers blank lines and lines made
   up only of whitespace.
 - **Last-duplicate-wins** — the file is read top to bottom and each key
   assigns into the map (line 130), so a later occurrence of a key
@@ -109,7 +109,7 @@ layers in order onto one map:
 
 1. **Defaults** — `default_config_map()` seeds every key (line 40).
 2. **Config file** — `find_config_file_switch` (`command_line.cpp`,
-   line 21) scans the command line for `-f` only (line 44). This pass is
+   line 21) scans the command line for `-f` only (line 45). This pass is
    separate so the file can be read before any switch is applied.
    `parse_config_file` then overwrites whatever the file specifies
    (line 53).
@@ -139,14 +139,14 @@ at 2 from the file.
 
 `parse_size` in `util.cpp` (line 26) reads a decimal number followed by
 an optional one-character suffix. A bare number is a count of bytes.
-`K`, `M`, and `G` multiply by 1024, 1024², and 1024³ (lines 58–76), so
+`K`, `M`, and `G` multiply by 1024, 1024², and 1024³ (lines 59–78), so
 `1K` is 1024 bytes and `1M` is 1,048,576 bytes. Lowercase suffixes are
 also accepted.
 
-The digits are read one at a time (lines 81–92) and checked for overflow
+The digits are read one at a time (lines 81–93) and checked for overflow
 before each multiply, so a value too large for a 32-bit address space is
 rejected rather than wrapping. Bad input is rejected: a
-multi-character suffix (line 51), an unknown suffix (line 75), and
+multi-character suffix (line 53), an unknown suffix (line 77), and
 anything that is not a digit, which covers a decimal point, a sign, and
 surrounding whitespace.
 
@@ -155,7 +155,7 @@ The same function reads the three cache size switches, so `-cS1`,
 
 `-hz` uses a separate function, `parse_frequency` (line 119), because
 its suffixes are decimal rather than binary: `1K` is 1000 hertz, not
-1024 (lines 145–163).
+1024 (lines 152–170).
 
 ### Invalid values
 
