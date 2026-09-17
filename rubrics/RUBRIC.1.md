@@ -376,5 +376,4 @@ The body is three statements and contains no `if`, no `else`, no
 ternary, no `switch`, and no `for`, `while`, or `do`. Nothing walks the
 bits one at a time and nothing tests the sign to pick a path; the mask,
 the and, the xor, and the subtract are the whole function. The compiled
-code shows the same thing. At -O2 the function is eight instructions
-with no branch of any kind in it, conditional or otherwise.
+code shows the same thing. 
