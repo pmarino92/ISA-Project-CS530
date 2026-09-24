@@ -3,12 +3,13 @@
  * Date: September 13, 2026
  * Synopsis: Entry point for the virtual machine. Resolves the machine
  *           configuration from the command line and the configuration
- *           file, reporting any fatal error and stopping. The machine is
- *           then built from the resolved configuration and never sees a
- *           raw configuration string.
+ *           file, builds the machine from it, loads the ELF file into the
+ *           machine's memory, and starts every HART at the ELF's entry
+ *           point. Any fatal error is reported and stops the program.
  */
 
 #include "machine.cpp"
+#include "elf.cpp"
 #include "resolve_config.cpp"
 
 #include <iomanip>
@@ -27,6 +28,19 @@ int main(int argc, char *argv[])
     }
 
     Machine machine(config);
+
+    uint32_t entry = 0;
+    if (!load_elf(config.input_file, machine.memory(), entry, error))
+    {
+        std::cerr << "error: " << error << "\n";
+        return 1;
+    }
+
+    // each Hart starts at the entry point
+    for (uint32_t i = 0; i < machine.hart_count(); i += 1)
+    {
+        machine.hart(i).set_program_counter(entry);
+    }
 
     std::cout << "input file:    " << config.input_file << "\n";
     std::cout << "output file:   " << config.output_file << "\n";

@@ -78,6 +78,57 @@ public:
 
         return true;
     }
+    /*
+     * Writes a block of bytes at the given address.
+     * Used by the ELF loader to copy a segment from the file into memory.
+     */
+    bool write_block(uint32_t address, const uint8_t *source, uint32_t length)
+    {
+        // nothing to copy
+        if (length == 0)
+        {
+            return true;
+        }
+
+        if (source == nullptr)
+        {
+            return false;
+        }
+
+        if (!is_in_bounds(address, length))
+        {
+            return false;
+        }
+
+        for (uint32_t i = 0; i < length; i += 1)
+        {
+            mem[address + i] = source[i];
+        }
+        return true;
+    }
+    /*
+     * Sets a length of bytes to zero. How .bss gets its zeros, since memory starts uninitialized.
+     *
+     */
+    bool zero_block(uint32_t address, uint32_t length)
+    {
+        if (length == 0)
+        {
+            return true;
+        }
+
+        if (!is_in_bounds(address, length))
+        {
+            return false;
+        }
+
+        for (uint32_t i = 0; i < length; i += 1)
+        {
+            mem[address + i] = 0;
+        }
+
+        return true;
+    }
 
 private:
     std::unique_ptr<uint8_t[]> mem;

@@ -21,7 +21,9 @@ TESTS = $(BUILD_DIR)/test_ram \
         $(BUILD_DIR)/test_config \
         $(BUILD_DIR)/test_config_file \
         $(BUILD_DIR)/test_command_line \
-        $(BUILD_DIR)/test_resolve_config
+        $(BUILD_DIR)/test_resolve_config \
+		$(BUILD_DIR)/test_elf \
+		$(BUILD_DIR)/test_stdio_elf
 
 CONFIG_SOURCES = $(SRC_DIR)/resolve_config.cpp \
                  $(SRC_DIR)/config_convert.cpp \
@@ -34,6 +36,7 @@ MACHINE_SOURCES = $(SRC_DIR)/machine.cpp \
                   $(SRC_DIR)/csr.cpp \
                   $(SRC_DIR)/ram.cpp \
                   $(SRC_DIR)/register_file.cpp \
+				  $(SRC_DIR)/elf.cpp \
                   $(SRC_DIR)/config.cpp
 
 all: $(TESTS) $(BUILD_DIR)/vm
@@ -71,6 +74,12 @@ $(BUILD_DIR)/test_command_line: $(TEST_DIR)/test_command_line.cpp $(SRC_DIR)/com
 $(BUILD_DIR)/test_resolve_config: $(TEST_DIR)/test_resolve_config.cpp $(CONFIG_SOURCES) | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_resolve_config.cpp
 
+$(BUILD_DIR)/test_elf: $(TEST_DIR)/test_elf.cpp $(SRC_DIR)/elf.cpp $(SRC_DIR)/ram.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_elf.cpp
+
+$(BUILD_DIR)/test_stdio_elf: $(TEST_DIR)/test_stdio_elf.cpp $(SRC_DIR)/elf.cpp $(SRC_DIR)/ram.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_stdio_elf.cpp
+
 vm: $(BUILD_DIR)/vm
 
 test: $(TESTS)
@@ -91,6 +100,10 @@ test: $(TESTS)
 	./$(BUILD_DIR)/test_command_line
 	@echo
 	./$(BUILD_DIR)/test_resolve_config
+	@echo
+	./$(BUILD_DIR)/test_elf
+	@echo
+	./$(BUILD_DIR)/test_stdio_elf
 
 asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_ram_asan $(TEST_DIR)/test_ram.cpp
@@ -119,6 +132,10 @@ asan: | $(BUILD_DIR)
 	./$(BUILD_DIR)/test_command_line_asan
 	@echo
 	./$(BUILD_DIR)/test_resolve_config_asan
+	@echo
+	./$(BUILD_DIR)/test_elf_asan
+	@echo
+	./$(BUILD_DIR)/test_stdio_elf_asan
 
 clean:
 	rm -rf $(BUILD_DIR)
