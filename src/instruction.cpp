@@ -54,7 +54,8 @@ const uint32_t NOP_INSTRUCTION = 0x00000013;
  */
 struct Instruction
 {
-    uint32_t inst;   // the four-byte instruction word
+    uint32_t inst; // the four-byte instruction word
+    uint32_t pc;
     uint32_t left;   // left operand into the ALU
     uint32_t right;  // right operand into the ALU
     uint32_t result; // output of the ALU
@@ -65,6 +66,7 @@ struct Instruction
 
     Instruction()
         : inst(NOP_INSTRUCTION),
+          pc(0),
           left(0),
           right(0),
           result(0),

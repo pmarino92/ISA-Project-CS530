@@ -27,6 +27,7 @@ public:
         : hart(owner),
           predictor(bp_rows, bp_default),
           fetched(NOP_INSTRUCTION),
+          fetched_pc(0),
           faulted(false)
     {
     }
@@ -38,6 +39,8 @@ public:
     {
         uint32_t pc = hart.program_counter();
         uint32_t word = 0;
+
+        fetched_pc = pc; // address is held onto because decode will need it
 
         // refused read leave a NOP in place of instruction
         if (!hart.memory().read(pc, INSTRUCTION_BYTES, word))
@@ -57,6 +60,7 @@ public:
     {
         Instruction out;
         out.inst = fetched;
+        out.pc = fetched_pc;
 
         to_decode.write(out);
 
@@ -86,5 +90,6 @@ private:
 
     // what the rising edge read, held until the falling edge writes it out
     uint32_t fetched;
+    uint32_t fetched_pc;
     bool faulted;
 };

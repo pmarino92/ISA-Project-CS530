@@ -249,7 +249,7 @@ static void test_fetch_starts_at_the_elf_entry_point()
     check(latch.read().inst == 0xFEEDFACE, "the first fetch comes from the entry point");
 }
 
-static void test_only_the_inst_field_is_filled_in()
+static void test_only_the_inst_field_and_pc_is_filled_in()
 {
     MachineConfig config = small_machine();
     Machine machine(config);
@@ -266,6 +266,7 @@ static void test_only_the_inst_field_is_filled_in()
     const Instruction &out = latch.read();
 
     check(out.inst == 0x12345678, "fetch fills in the instruction word");
+    check(out.pc == 0xA00, "and the address it came from");
     check(out.left == 0, "left is left for a later stage");
     check(out.right == 0, "right is left for a later stage");
     check(out.result == 0, "result is left for a later stage");
@@ -391,6 +392,31 @@ static void test_fetch_owns_a_branch_predictor()
     check(!disabled.branch_predictor().is_enabled(), "-bp 0 leaves prediction off");
 }
 
+static void test_pc_travels_with_the_instruction()
+{
+    MachineConfig config = small_machine();
+    Machine machine(config);
+    Hart &hart = machine.hart(0);
+
+    put_instruction(machine.memory(), 0x900, 0x11111111);
+    put_instruction(machine.memory(), 0x904, 0x22222222);
+
+    hart.set_program_counter(0x900);
+
+    Fetch fetch(hart, 64, 0);
+    PipelineLatch latch;
+
+    clock(fetch, latch);
+    check(latch.read().pc == 0x900, "the instruction carries the address it came from");
+
+    // The HART's PC has already moved on, so decode could not work this
+    // out on its own. AUIPC and the PC-relative branches need it.
+    check(hart.program_counter() == 0x904, "even though the HART's PC has moved past it");
+
+    clock(fetch, latch);
+    check(latch.read().pc == 0x904, "the next instruction carries its own address");
+}
+
 int main()
 {
     test_reads_the_instruction_at_the_pc();
@@ -402,13 +428,14 @@ int main()
     test_consecutive_instructions_are_fetched_in_order();
     test_fetch_follows_a_redirected_pc();
     test_fetch_starts_at_the_elf_entry_point();
-    test_only_the_inst_field_is_filled_in();
+    test_only_the_inst_field_and_pc_is_filled_in();
     test_a_read_past_memory_is_refused();
     test_a_fetch_straddling_the_end_is_refused();
     test_the_last_instruction_in_memory_is_reachable();
     test_fault_clears_on_a_good_fetch();
     test_each_hart_fetches_from_its_own_pc();
     test_fetch_owns_a_branch_predictor();
+    test_pc_travels_with_the_instruction();
 
     if (failures == 0)
     {
