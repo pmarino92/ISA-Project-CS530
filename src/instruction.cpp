@@ -56,13 +56,14 @@ struct Instruction
 {
     uint32_t inst; // the four-byte instruction word
     uint32_t pc;
-    uint32_t left;   // left operand into the ALU
-    uint32_t right;  // right operand into the ALU
-    uint32_t result; // output of the ALU
-    uint32_t disp;   // branch/jump displacement, or the value a store writes
-    uint8_t rd;      // destination register index
-    uint8_t memop;   // no memory op, or a load or store of a given size
-    uint8_t aluop;   // which ALU operation to run, from enum AluOp above
+    uint32_t left;        // left operand into the ALU
+    uint32_t right;       // right operand into the ALU
+    uint32_t result;      // output of the ALU
+    uint32_t disp;        // branch/jump displacement, or the value a store writes
+    uint8_t rd;           // destination register index
+    uint8_t memop;        // no memory op, or a load or store of a given size
+    uint8_t aluop;        // which ALU operation to run, from enum AluOp above
+    bool predicted_taken; // what fetch guessed so execute can check it
 
     Instruction()
         : inst(NOP_INSTRUCTION),
@@ -73,7 +74,8 @@ struct Instruction
           disp(0),
           rd(0),
           memop(MEMOP_NONE),
-          aluop(ALU_ADD)
+          aluop(ALU_ADD),
+          predicted_taken(false)
     {
     }
 };

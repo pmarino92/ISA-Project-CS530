@@ -72,6 +72,18 @@ public:
         table[index].history = shift_in(table[index].history, taken);
     }
 
+    // upper of the two bits says whether the branch is predicted taken or not taken
+    // 10 and 11 are taken while 00 and 01 are not taken
+    bool predicts_taken(uint32_t pc) const
+    {
+        // with no table every branch is predicted not taken
+        if (!is_enabled())
+        {
+            return false;
+        }
+        return (predict(pc) >> 1) != 0;
+    }
+
 private:
     // two bits of history so stored value runs 0 through 3
     static const uint8_t HISTORY_MASK = 0x3;

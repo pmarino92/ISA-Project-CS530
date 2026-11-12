@@ -26,7 +26,9 @@ TESTS = $(BUILD_DIR)/test_ram \
         $(BUILD_DIR)/test_stdio_elf \
         $(BUILD_DIR)/test_branch_predictor \
         $(BUILD_DIR)/test_fetch \
-        $(BUILD_DIR)/test_decode
+        $(BUILD_DIR)/test_decode \
+        $(BUILD_DIR)/test_execute \
+        $(BUILD_DIR)/test_pipeline
 
 CONFIG_SOURCES = $(SRC_DIR)/resolve_config.cpp \
                  $(SRC_DIR)/config_convert.cpp \
@@ -42,8 +44,12 @@ MACHINE_SOURCES = $(SRC_DIR)/machine.cpp \
                   $(SRC_DIR)/elf.cpp \
                   $(SRC_DIR)/config.cpp
 
-PIPELINE_SOURCES = $(SRC_DIR)/fetch.cpp \
+PIPELINE_SOURCES = $(SRC_DIR)/pipeline.cpp \
+                   $(SRC_DIR)/fetch.cpp \
                    $(SRC_DIR)/decode.cpp \
+                   $(SRC_DIR)/execute.cpp \
+                   $(SRC_DIR)/memory_stage.cpp \
+                   $(SRC_DIR)/writeback_stage.cpp \
                    $(SRC_DIR)/branch_predictor.cpp \
                    $(SRC_DIR)/instruction.cpp
 
@@ -97,6 +103,12 @@ $(BUILD_DIR)/test_fetch: $(TEST_DIR)/test_fetch.cpp $(PIPELINE_SOURCES) $(MACHIN
 $(BUILD_DIR)/test_decode: $(TEST_DIR)/test_decode.cpp $(PIPELINE_SOURCES) $(MACHINE_SOURCES) $(SRC_DIR)/util.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_decode.cpp
 
+$(BUILD_DIR)/test_execute: $(TEST_DIR)/test_execute.cpp $(PIPELINE_SOURCES) $(MACHINE_SOURCES) $(SRC_DIR)/util.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_execute.cpp
+
+$(BUILD_DIR)/test_pipeline: $(TEST_DIR)/test_pipeline.cpp $(PIPELINE_SOURCES) $(MACHINE_SOURCES) $(SRC_DIR)/util.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_pipeline.cpp
+
 vm: $(BUILD_DIR)/vm
 
 test: $(TESTS)
@@ -127,6 +139,10 @@ test: $(TESTS)
 	./$(BUILD_DIR)/test_fetch
 	@echo
 	./$(BUILD_DIR)/test_decode
+	@echo
+	./$(BUILD_DIR)/test_execute
+	@echo
+	./$(BUILD_DIR)/test_pipeline
 
 asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_ram_asan $(TEST_DIR)/test_ram.cpp
@@ -143,6 +159,8 @@ asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_branch_predictor_asan $(TEST_DIR)/test_branch_predictor.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_fetch_asan $(TEST_DIR)/test_fetch.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_decode_asan $(TEST_DIR)/test_decode.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_execute_asan $(TEST_DIR)/test_execute.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_pipeline_asan $(TEST_DIR)/test_pipeline.cpp
 	./$(BUILD_DIR)/test_ram_asan
 	@echo
 	./$(BUILD_DIR)/test_util_asan
@@ -170,6 +188,10 @@ asan: | $(BUILD_DIR)
 	./$(BUILD_DIR)/test_fetch_asan
 	@echo
 	./$(BUILD_DIR)/test_decode_asan
+	@echo
+	./$(BUILD_DIR)/test_execute_asan
+	@echo
+	./$(BUILD_DIR)/test_pipeline_asan
 
 clean:
 	rm -rf $(BUILD_DIR)

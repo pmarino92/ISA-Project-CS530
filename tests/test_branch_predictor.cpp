@@ -29,6 +29,36 @@ static void check(bool condition, const char *label)
     }
 }
 
+static void test_prediction_comes_from_the_upper_bit()
+{
+    BranchPredictor predictor(64, 0);
+    uint32_t pc = 0x1000;
+
+    // 00 and 01 are not taken, 10 and 11 are
+    check(!predictor.predicts_taken(pc), "a history of 00 predicts not taken");
+
+    predictor.update(pc, true); // 01
+    check(!predictor.predicts_taken(pc), "01 still predicts not taken");
+
+    predictor.update(pc, true); // 11
+    check(predictor.predicts_taken(pc), "11 predicts taken");
+
+    predictor.update(pc, false); // 10
+    check(predictor.predicts_taken(pc), "10 still predicts taken");
+
+    predictor.update(pc, false); // 00
+    check(!predictor.predicts_taken(pc), "and 00 goes back to not taken");
+}
+
+static void test_disabled_predictor_says_not_taken()
+{
+    // even with a default that would read as taken, no table means no
+    // prediction
+    BranchPredictor predictor(0, 3);
+
+    check(!predictor.predicts_taken(0x1000), "a disabled predictor predicts not taken");
+}
+
 static void test_defaults_to_the_bpd_value()
 {
     // -bpD can be 0, 1, 2, or 3, and an unseen branch reads back whichever
@@ -242,6 +272,8 @@ static void test_predictors_are_independent()
 int main()
 {
     test_defaults_to_the_bpd_value();
+    test_prediction_comes_from_the_upper_bit();
+    test_disabled_predictor_says_not_taken();
     test_default_is_masked_to_two_bits();
     test_bp_zero_disables_prediction();
     test_row_count_comes_from_bp();
