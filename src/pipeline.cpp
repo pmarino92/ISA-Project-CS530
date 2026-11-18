@@ -1,6 +1,6 @@
 /**
  * Name: Philip Marino
- * Date: November 6, 2026
+ * Date: November 13, 2026
  * Synopsis: One HART's pipeline. Owns the five stages and the four
  *           latches between them, runs the clock, and handles stalls and
  *           branch redirects.
@@ -33,6 +33,7 @@ public:
           memory_stage(owner),
           writeback(owner),
           stalled(false),
+          waiting(false),
           squashed(false),
           redirected_to(0)
     {
@@ -50,6 +51,12 @@ public:
     bool was_stalled() const
     {
         return stalled;
+    }
+
+    // true when memory could not finish in one tick
+    bool was_waiting_on_memory() const
+    {
+        return waiting;
     }
 
     bool was_squashed() const
@@ -92,6 +99,11 @@ public:
         return execute;
     }
 
+    const MemoryStage &memory_access_stage() const
+    {
+        return memory_stage;
+    }
+
 private:
     Hart &hart;
 
@@ -108,22 +120,37 @@ private:
     WritebackStage writeback;
 
     bool stalled;
+    bool waiting;
     bool squashed;
     uint32_t redirected_to;
 
     void rising_edge()
     {
+        memory_stage.rising(ex_mem);
+
+        // memory holding on freezes everything behind it, so the stages
+        // ahead of it are left alone this clock
+        waiting = memory_stage.busy();
+
+        if (waiting)
+        {
+            writeback.rising(mem_wb);
+
+            stalled = false;
+            squashed = false;
+            return;
+        }
+
         fetch.rising();
         decode.rising(if_id);
         execute.rising(id_ex);
-        memory_stage.rising(ex_mem);
         writeback.rising(mem_wb);
 
         stalled = decode.needs_stall();
         squashed = check_misprediction();
     }
 
-    // compares what execute found against what fetch guessed
+    // compares what execute found against where fetch actually went
     bool check_misprediction()
     {
         const Instruction &in_execute = execute.current();
@@ -156,7 +183,7 @@ private:
             return true;
         }
 
-        // not taken, but fetch jumped anyway
+        // an untaken one only misses if fetch guessed taken
         if (in_execute.predicted_taken)
         {
             redirected_to = in_execute.pc + INSTRUCTION_BYTES;
@@ -170,6 +197,13 @@ private:
     // path is going away anyway
     void falling_edge()
     {
+        // nothing ahead of memory moves while it is still working
+        if (waiting)
+        {
+            falling_edge_waiting();
+            return;
+        }
+
         update_predictor();
 
         if (squashed)
@@ -187,6 +221,15 @@ private:
         fetch.falling(if_id);
         decode.falling(id_ex);
         execute.falling(ex_mem);
+        memory_stage.falling(mem_wb);
+        writeback.falling();
+    }
+
+    // memory is still working, so the front end holds everything it has
+    // and a NOP goes to writeback so the back end keeps draining
+    void falling_edge_waiting()
+    {
+        fetch.falling_frozen();
         memory_stage.falling(mem_wb);
         writeback.falling();
     }

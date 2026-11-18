@@ -270,6 +270,86 @@ static void test_x0_is_enforced_through_the_hart()
     check(hart.registers().read(0) == 0, "x0 stays zero when reached through a HART");
 }
 
+static void test_a_hart_starts_running()
+{
+    MachineConfig config;
+    config.hart_count = 1;
+
+    Machine machine(config);
+
+    check(!machine.hart(0).is_parked(), "a HART starts out running");
+    check(machine.hart(0).park_reason() == PARK_RUNNING, "with no reason to be parked");
+}
+
+static void test_parking_records_the_reason()
+{
+    MachineConfig config;
+    config.hart_count = 1;
+
+    Machine machine(config);
+    Hart &hart = machine.hart(0);
+
+    hart.park(PARK_LOAD_PAGE_FAULT);
+
+    check(hart.is_parked(), "a parked HART reports that it is parked");
+    check(hart.park_reason() == PARK_LOAD_PAGE_FAULT, "and why");
+}
+
+static void test_the_first_reason_sticks()
+{
+    MachineConfig config;
+    config.hart_count = 1;
+
+    Machine machine(config);
+    Hart &hart = machine.hart(0);
+
+    hart.park(PARK_ILLEGAL_INSTRUCTION);
+    hart.park(PARK_ACCESS_FAULT);
+
+    check(hart.park_reason() == PARK_ILLEGAL_INSTRUCTION,
+          "a second reason does not replace the first");
+}
+
+static void test_unparking_clears_the_reason()
+{
+    MachineConfig config;
+    config.hart_count = 1;
+
+    Machine machine(config);
+    Hart &hart = machine.hart(0);
+
+    hart.park(PARK_ACCESS_FAULT);
+    hart.unpark();
+
+    check(!hart.is_parked(), "an unparked HART is running again");
+    check(hart.park_reason() == PARK_RUNNING, "with its reason cleared");
+}
+
+static void test_harts_park_independently()
+{
+    MachineConfig config;
+    config.hart_count = 2;
+
+    Machine machine(config);
+
+    machine.hart(0).park(PARK_ACCESS_FAULT);
+
+    check(machine.hart(0).is_parked(), "one HART parks");
+    check(!machine.hart(1).is_parked(), "the other keeps running");
+}
+
+static void test_the_park_reasons_match_the_table()
+{
+    // these are what hart_status reports, so the numbers matter
+    check(PARK_RUNNING == 0, "running is 0");
+    check(PARK_STOP_HART == 1, "stop_hart is 1");
+    check(PARK_STORE_PAGE_FAULT == 2, "a store page fault is 2");
+    check(PARK_LOAD_PAGE_FAULT == 3, "a load page fault is 3");
+    check(PARK_FETCH_PAGE_FAULT == 4, "a fetch page fault is 4");
+    check(PARK_ILLEGAL_INSTRUCTION == 5, "an illegal instruction is 5");
+    check(PARK_ACCESS_FAULT == 6, "an access fault is 6");
+}
+
 int main()
 {
     test_built_from_config();
@@ -286,6 +366,12 @@ int main()
     test_satp_follows_the_mmu_switch();
     test_every_hart_gets_the_mmu_setting();
     test_x0_is_enforced_through_the_hart();
+    test_a_hart_starts_running();
+    test_parking_records_the_reason();
+    test_the_first_reason_sticks();
+    test_unparking_clears_the_reason();
+    test_harts_park_independently();
+    test_the_park_reasons_match_the_table();
 
     if (failures == 0)
     {
