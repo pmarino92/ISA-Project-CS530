@@ -1,10 +1,11 @@
 /**
  * Name: Philip Marino
- * Date: November 13, 2026
+ * Date: November 19, 2026
  * Synopsis: Unit tests for the pipeline. Covers the load-use stall, branch
  *           squashing and redirect, the predictor being updated with the
- *           real outcome, forwarding through a full run, and the front
- *           end freezing while memory finishes an access.
+ *           real outcome, forwarding through a full run, the front end
+ *           freezing while memory finishes an access, and a dormant HART
+ *           producing nothing until it is started.
  */
 
 #include "../src/pipeline.cpp"
@@ -112,7 +113,7 @@ static void test_instructions_move_through_the_pipeline()
     put_program(machine.memory(), 0x100, program, 1);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     pipeline.tick();
     check(pipeline.fetch_latch().read().inst == program[0],
@@ -130,6 +131,55 @@ static void test_instructions_move_through_the_pipeline()
     pipeline.tick();
     check(pipeline.memory_latch().read().inst == program[0],
           "and writeback after four");
+}
+
+static void test_a_result_reaches_the_register_file()
+{
+    MachineConfig config = simple_machine();
+    Machine machine(config);
+    Hart &hart = machine.hart(0);
+
+    hart.registers().write(5, 10);
+    hart.registers().write(6, 20);
+
+    // add x7, x5, x6
+    uint32_t program[] = {make_r(F7_BASE, 6, 5, F3_ADD_SUB, 7, OPCODE_OP)};
+    put_program(machine.memory(), 0x100, program, 1);
+    hart.set_program_counter(0x100);
+
+    Pipeline pipeline(machine, 0, config);
+
+    for (uint32_t i = 0; i < 6; i += 1)
+    {
+        pipeline.tick();
+    }
+
+    check(hart.registers().read(7) == 30, "the answer is committed to rd");
+}
+
+static void test_a_branch_writes_no_register()
+{
+    MachineConfig config = simple_machine();
+    Machine machine(config);
+    Hart &hart = machine.hart(0);
+
+    hart.registers().write(5, 42);
+    hart.registers().write(6, 42);
+
+    // beq x5, x6, +16. the bits where rd would be hold part of the
+    // immediate, and decode zeroes rd so nothing is written
+    uint32_t program[] = {make_b(16, 6, 5, 0x0)};
+    put_program(machine.memory(), 0x100, program, 1);
+    hart.set_program_counter(0x100);
+
+    Pipeline pipeline(machine, 0, config);
+
+    for (uint32_t i = 0; i < 6; i += 1)
+    {
+        pipeline.tick();
+    }
+
+    check(hart.registers().read(0) == 0, "x0 is still zero after a branch");
 }
 
 static void test_forwarding_through_a_real_run()
@@ -150,7 +200,7 @@ static void test_forwarding_through_a_real_run()
     put_program(machine.memory(), 0x100, program, 2);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     // three clocks puts the first instruction past execute and the second
     // one in it
@@ -186,7 +236,7 @@ static void test_load_use_stalls_the_front_end()
     put_program(machine.memory(), 0x100, program, 2);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     // clock 1 fetches the load
     pipeline.tick();
@@ -242,7 +292,7 @@ static void test_a_stall_sends_a_bubble_downstream()
     put_program(machine.memory(), 0x100, program, 2);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     pipeline.tick();
     pipeline.tick();
@@ -268,7 +318,7 @@ static void test_a_stall_holds_the_same_instruction()
     put_program(machine.memory(), 0x100, program, 2);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     pipeline.tick();
     pipeline.tick();
@@ -298,7 +348,7 @@ static void test_no_stall_without_a_load()
     put_program(machine.memory(), 0x100, program, 2);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     bool stalled_anywhere = false;
     for (uint32_t i = 0; i < 6; i += 1)
@@ -327,7 +377,7 @@ static void test_taken_branch_redirects_the_pc()
     put_program(machine.memory(), 0x100, program, 1);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     pipeline.tick();
     pipeline.tick();
@@ -356,7 +406,7 @@ static void test_a_squash_turns_the_front_end_into_bubbles()
     put_program(machine.memory(), 0x100, program, 3);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     pipeline.tick();
     pipeline.tick();
@@ -382,7 +432,7 @@ static void test_untaken_branch_does_not_squash()
     put_program(machine.memory(), 0x100, program, 1);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     pipeline.tick();
     pipeline.tick();
@@ -402,7 +452,7 @@ static void test_a_jump_is_followed_by_fetch()
     put_program(machine.memory(), 0x100, program, 1);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     pipeline.tick();
     check(hart.program_counter() == 0x120, "fetch follows a jump right away");
@@ -425,7 +475,7 @@ static void test_jalr_redirects_to_a_register()
     put_program(machine.memory(), 0x100, program, 1);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     pipeline.tick();
     pipeline.tick();
@@ -449,7 +499,7 @@ static void test_the_predictor_learns_a_taken_branch()
     put_program(machine.memory(), 0x100, program, 1);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     // the history starts at 00 and should fill up with ones
     for (uint32_t i = 0; i < 12; i += 1)
@@ -475,7 +525,7 @@ static void test_a_correctly_predicted_branch_costs_nothing()
     put_program(machine.memory(), 0x100, program, 1);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     // run long enough for the history to fill with taken outcomes
     for (uint32_t i = 0; i < 12; i += 1)
@@ -517,7 +567,7 @@ static void test_execution_continues_after_a_redirect()
     put_program(machine.memory(), 0x100, program, 4);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     bool saw_the_target = false;
     for (uint32_t i = 0; i < 8; i += 1)
@@ -561,7 +611,7 @@ static void test_memory_freezes_the_front_end()
     machine.memory().write(0x200, 4, 0x12345678);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     // run until the load reaches the memory stage and misses
     bool saw_waiting = false;
@@ -609,7 +659,7 @@ static void test_the_instruction_behind_a_wait_is_not_lost()
     machine.memory().write(0x200, 4, 0x12345678);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     bool saw_first = false;
     bool saw_second = false;
@@ -649,7 +699,7 @@ static void test_a_load_delivers_its_value_after_waiting()
     machine.memory().write(0x200, 4, 0x12345678);
     hart.set_program_counter(0x100);
 
-    Pipeline pipeline(hart, config);
+    Pipeline pipeline(machine, 0, config);
 
     bool delivered = false;
 
@@ -668,9 +718,89 @@ static void test_a_load_delivers_its_value_after_waiting()
     check(delivered, "the loaded value reaches writeback once the access finishes");
 }
 
+static void test_a_dormant_hart_produces_nothing()
+{
+    MachineConfig config = simple_machine();
+    Machine machine(config);
+    Hart &hart = machine.hart(0);
+
+    // an add that would write x7 if it ever ran
+    uint32_t program[] = {make_r(F7_BASE, 6, 5, F3_ADD_SUB, 7, OPCODE_OP)};
+    put_program(machine.memory(), 0x100, program, 1);
+
+    hart.registers().write(5, 10);
+    hart.registers().write(6, 20);
+    hart.set_program_counter(0x100);
+
+    hart.park(PARK_STOP_HART);
+
+    Pipeline pipeline(machine, 0, config);
+
+    for (uint32_t i = 0; i < 8; i += 1)
+    {
+        pipeline.tick();
+    }
+
+    check(hart.program_counter() == 0x100, "a dormant HART's PC does not move");
+    check(hart.registers().read(7) == 0, "and nothing it would have run happens");
+    check(pipeline.fetch_latch().read().inst == NOP_INSTRUCTION,
+          "fetch feeds NOPs into the pipeline");
+}
+
+static void test_a_started_hart_begins_fetching()
+{
+    MachineConfig config = simple_machine();
+    Machine machine(config);
+    Hart &hart = machine.hart(0);
+
+    uint32_t program[] = {make_i(7, 0, F3_ADD_SUB, 12, OPCODE_OP_IMM)};
+    put_program(machine.memory(), 0x300, program, 1);
+
+    hart.park(PARK_STOP_HART);
+
+    Pipeline pipeline(machine, 0, config);
+
+    pipeline.tick();
+    check(hart.is_parked(), "the HART is dormant to start");
+
+    // somebody else asks for it to start at 0x300
+    hart.request_start(0x300, 0, 0);
+
+    // the request lands on the falling edge of this clock
+    pipeline.tick();
+    check(!hart.is_parked(), "the HART is running after the request lands");
+    check(hart.program_counter() == 0x300, "at the PC it was given");
+
+    for (uint32_t i = 0; i < 6; i += 1)
+    {
+        pipeline.tick();
+    }
+
+    check(hart.registers().read(12) == 7, "and it runs the program there");
+}
+
+static void test_starting_a_hart_sets_its_argument()
+{
+    MachineConfig config = simple_machine();
+    Machine machine(config);
+    Hart &hart = machine.hart(0);
+
+    hart.park(PARK_STOP_HART);
+
+    Pipeline pipeline(machine, 0, config);
+
+    hart.request_start(0x300, 0, 0xABCD);
+    pipeline.tick();
+
+    check(hart.registers().read(REGISTER_A3) == 0xABCD,
+          "the opaque value is passed through in a3");
+}
+
 int main()
 {
     test_instructions_move_through_the_pipeline();
+    test_a_result_reaches_the_register_file();
+    test_a_branch_writes_no_register();
     test_forwarding_through_a_real_run();
 
     test_load_use_stalls_the_front_end();
@@ -691,6 +821,10 @@ int main()
     test_memory_freezes_the_front_end();
     test_the_instruction_behind_a_wait_is_not_lost();
     test_a_load_delivers_its_value_after_waiting();
+
+    test_a_dormant_hart_produces_nothing();
+    test_a_started_hart_begins_fetching();
+    test_starting_a_hart_sets_its_argument();
 
     if (failures == 0)
     {

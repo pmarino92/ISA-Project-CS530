@@ -306,6 +306,13 @@ bool writes_a_register(const Instruction &in)
 
     uint32_t opcode = opcode_of(in.inst);
 
+    // a system instruction's answer does not come from the ALU, so
+    // there is nothing here worth forwarding
+    if (opcode == OPCODE_SYSTEM)
+    {
+        return false;
+    }
+
     // branches and stores write nothing, and decode already zeroed their
     // rd, but checking the opcode too costs nothing
     if (opcode == OPCODE_BRANCH || opcode == OPCODE_STORE)

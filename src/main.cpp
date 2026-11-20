@@ -1,22 +1,21 @@
 /**
  * Name: Philip Marino
- * Date: November 6, 2026
+ * Date: November 20, 2026
  * Synopsis: Entry point for the virtual machine. Resolves the machine
  *           configuration, builds the machine, loads the ELF file into
- *           memory, starts every HART at the entry point, and runs HART
- *           0's pipeline for a few clocks.
+ *           memory, starts every HART at the entry point, and runs them
+ *           on their own threads until something exits or every HART
+ *           has parked.
  */
 
 #include "machine.cpp"
 #include "resolve_config.cpp"
 #include "elf.cpp"
-#include "pipeline.cpp"
+#include "threaded_machine.cpp"
 
-#include <iomanip>
+#include <cstdio>
 #include <iostream>
 #include <string>
-
-const uint32_t DEMO_CLOCKS = 12;
 
 int main(int argc, char *argv[])
 {
@@ -38,52 +37,38 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    // every HART starts at the entry point, and the start code in the
-    // library reads mhartid to decide which ones keep running
+    // putchar goes to standard output unless -o named a file
+    FILE *output = 0;
+
+    if (config.output_file != "-")
+    {
+        output = std::fopen(config.output_file.c_str(), "w");
+
+        if (output == 0)
+        {
+            std::cerr << "error: cannot open " << config.output_file << "\n";
+            return 1;
+        }
+
+        machine.set_output(output);
+    }
+
+    // every HART starts at the entry point and races. the program reads
+    // mhartid and parks the ones it does not want
     for (uint32_t i = 0; i < machine.hart_count(); i += 1)
     {
         machine.hart(i).set_program_counter(entry);
     }
 
-    std::cout << "input file:    " << config.input_file << "\n";
-    std::cout << "memory size:   " << machine.memory().size() << " bytes\n";
-    std::cout << "harts:         " << machine.hart_count() << "\n";
-    std::cout << "RV32M:         " << (config.rv32m_enabled ? "on" : "off") << "\n";
-    std::cout << "RV32A:         " << (config.rv32a_enabled ? "on" : "off") << "\n";
-    std::cout << "bp rows:       " << config.bp_rows << "\n";
-    std::cout << "bp default:    " << config.bp_default << "\n";
+    ThreadedMachine runner(machine, config);
+    runner.run();
 
-    std::cout << "\n";
+    std::fflush(machine.output_file());
 
-    Hart &hart = machine.hart(0);
-    Pipeline pipeline(hart, config);
-
-    std::cout << "running " << DEMO_CLOCKS << " clocks on hart 0:\n";
-
-    for (uint32_t i = 0; i < DEMO_CLOCKS; i += 1)
+    if (output != 0)
     {
-        pipeline.tick();
-
-        const Instruction &executed = pipeline.execute_latch().read();
-
-        std::cout << "  clock " << i
-                  << "  0x" << std::hex << std::setw(8) << std::setfill('0')
-                  << executed.pc << ": 0x" << std::setw(8) << executed.inst
-                  << "  result=0x" << executed.result
-                  << std::dec << std::setfill(' ');
-
-        if (pipeline.was_stalled())
-        {
-            std::cout << "  stalled";
-        }
-
-        if (pipeline.was_squashed())
-        {
-            std::cout << "  squashed";
-        }
-
-        std::cout << "\n";
+        std::fclose(output);
     }
 
-    return 0;
+    return machine.exit_code();
 }

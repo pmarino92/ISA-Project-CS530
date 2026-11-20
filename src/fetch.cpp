@@ -41,14 +41,27 @@ public:
     }
 
     // reads the instruction at the pc and works out where to go next
+    // reads the instruction at the pc and works out where to go next
     void rising()
     {
         uint32_t pc = hart.program_counter();
-        uint32_t word = 0;
 
         fetched_pc = pc;
         guessed_taken = false;
+        next_pc = pc;
+        faulted = false;
+
+        // a dormant HART reads nothing and its PC does not move. it just
+        // feeds NOPs into the pipeline until something starts it again
+        if (hart.is_parked())
+        {
+            fetched = NOP_INSTRUCTION;
+            return;
+        }
+
         next_pc = pc + INSTRUCTION_BYTES;
+
+        uint32_t word = 0;
 
         // a refused read leaves a NOP in place of the instruction
         if (!hart.memory().read(pc, INSTRUCTION_BYTES, word))
@@ -59,7 +72,6 @@ public:
         }
 
         fetched = word;
-        faulted = false;
 
         choose_next_pc(word, pc);
     }

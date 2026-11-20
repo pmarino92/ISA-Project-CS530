@@ -1,9 +1,15 @@
 /**
  * Name: Philip Marino
- * Date: November 13, 2026
+ * Date: November 20, 2026
  * Synopsis: One HART's pipeline. Owns the five stages and the four
- *           latches between them, runs the clock, and handles stalls and
- *           branch redirects.
+ *           latches between them, and handles stalls and branch
+ *           redirects.
+ *
+ *           A clock is split into pieces a stage at a time, so the
+ *           stages can either be run one after another on a single
+ *           thread or each on a thread of its own meeting at a barrier.
+ *           Both orders come out the same, since every stage reads on
+ *           the rising edge and writes on the falling edge.
  */
 
 #pragma once
@@ -18,20 +24,28 @@
 
 #include <cstdint>
 
+// which stage a thread is running
+const uint32_t STAGE_FETCH = 0;
+const uint32_t STAGE_DECODE = 1;
+const uint32_t STAGE_EXECUTE = 2;
+const uint32_t STAGE_MEMORY = 3;
+const uint32_t STAGE_WRITEBACK = 4;
+const uint32_t STAGE_COUNT = 5;
+
 class Pipeline
 {
 public:
-    Pipeline(Hart &owner, const MachineConfig &config)
-        : hart(owner),
+    Pipeline(Machine &owner, uint32_t id, const MachineConfig &config)
+        : hart(owner.hart(id)),
           if_id(),
           id_ex(),
           ex_mem(),
           mem_wb(),
-          fetch(owner, config.bp_rows, static_cast<uint8_t>(config.bp_default)),
-          decode(owner, config.rv32m_enabled, config.rv32a_enabled, id_ex),
-          execute(owner, ex_mem, mem_wb),
-          memory_stage(owner),
-          writeback(owner),
+          fetch(hart, config.bp_rows, static_cast<uint8_t>(config.bp_default)),
+          decode(hart, config.rv32m_enabled, config.rv32a_enabled, id_ex),
+          execute(hart, ex_mem, mem_wb),
+          memory_stage(hart),
+          writeback(owner, id),
           stalled(false),
           waiting(false),
           squashed(false),
@@ -39,12 +53,189 @@ public:
     {
     }
 
-    // one clock: everything reads, then everything writes, then the
-    // latches swap
+    /*
+     * One whole clock on this thread. The machine runs the same pieces
+     * across threads when it is running them in parallel.
+     */
     void tick()
     {
-        rising_edge();
-        falling_edge();
+        for (uint32_t stage = 0; stage < STAGE_COUNT; stage += 1)
+        {
+            rising_stage(stage);
+        }
+
+        service_side_effects();
+        resolve_control();
+
+        for (uint32_t stage = 0; stage < STAGE_COUNT; stage += 1)
+        {
+            falling_stage(stage);
+        }
+
+        end_of_clock();
+    }
+
+    /*
+     * Rising edge for one stage. Every stage reads its input latch and
+     * works into its own private state, so the five can run at once
+     * without seeing each other's results.
+     */
+    void rising_stage(uint32_t stage)
+    {
+        if (stage == STAGE_FETCH)
+        {
+            fetch.rising();
+            return;
+        }
+
+        if (stage == STAGE_DECODE)
+        {
+            decode.rising(if_id);
+            return;
+        }
+
+        if (stage == STAGE_EXECUTE)
+        {
+            execute.rising(id_ex);
+            return;
+        }
+
+        if (stage == STAGE_MEMORY)
+        {
+            memory_stage.rising(ex_mem);
+            return;
+        }
+
+        writeback.rising(mem_wb);
+    }
+
+    /*
+     * Runs whatever system call this HART reached. The machine calls
+     * this for one HART at a time in ascending order, so the output of
+     * two HARTs printing in the same clock is always the same.
+     */
+    void service_side_effects()
+    {
+        writeback.service_syscall();
+    }
+
+    /*
+     * Decides what the falling edge is allowed to do. This needs every
+     * stage's rising edge to have finished, so it runs once after they
+     * all have.
+     */
+    void resolve_control()
+    {
+        waiting = memory_stage.busy();
+
+        // memory holding on freezes everything behind it, and nothing
+        // in front of it gets to make a decision this clock
+        if (waiting)
+        {
+            stalled = false;
+            squashed = false;
+            return;
+        }
+
+        stalled = decode.needs_stall();
+        squashed = check_misprediction();
+
+        // an instruction the machine does not support parks the HART
+        if (decode.had_illegal_instruction())
+        {
+            hart.park(PARK_ILLEGAL_INSTRUCTION);
+        }
+    }
+
+    /*
+     * Falling edge for one stage. Each stage writes only its own output
+     * latch, so again the five can run at once.
+     *
+     * A squash beats a stall, since an instruction from the wrong path
+     * is going away either way.
+     */
+    void falling_stage(uint32_t stage)
+    {
+        if (stage == STAGE_FETCH)
+        {
+            if (squashed)
+            {
+                Instruction bubble;
+                if_id.write(bubble);
+                return;
+            }
+
+            if (waiting || stalled)
+            {
+                fetch.falling_frozen();
+                return;
+            }
+
+            fetch.falling(if_id);
+            return;
+        }
+
+        if (stage == STAGE_DECODE)
+        {
+            if (squashed)
+            {
+                Instruction bubble;
+                id_ex.write(bubble);
+                return;
+            }
+
+            // decode holds what it has, and the latch keeps it
+            if (waiting)
+            {
+                return;
+            }
+
+            if (stalled)
+            {
+                decode.falling_bubble(id_ex);
+                return;
+            }
+
+            decode.falling(id_ex);
+            return;
+        }
+
+        if (stage == STAGE_EXECUTE)
+        {
+            if (waiting)
+            {
+                return;
+            }
+
+            execute.falling(ex_mem);
+            return;
+        }
+
+        // memory and writeback keep going while the front end waits, so
+        // the back of the pipeline drains
+        if (stage == STAGE_MEMORY)
+        {
+            memory_stage.falling(mem_wb);
+            return;
+        }
+
+        writeback.falling();
+    }
+
+    /*
+     * The end of a clock. Everything here needs every falling edge to
+     * have finished, so it runs once after they all have.
+     */
+    void end_of_clock()
+    {
+        update_predictor();
+
+        if (squashed)
+        {
+            hart.set_program_counter(redirected_to);
+        }
+
+        apply_start_request();
         swap_latches();
     }
 
@@ -124,32 +315,6 @@ private:
     bool squashed;
     uint32_t redirected_to;
 
-    void rising_edge()
-    {
-        memory_stage.rising(ex_mem);
-
-        // memory holding on freezes everything behind it, so the stages
-        // ahead of it are left alone this clock
-        waiting = memory_stage.busy();
-
-        if (waiting)
-        {
-            writeback.rising(mem_wb);
-
-            stalled = false;
-            squashed = false;
-            return;
-        }
-
-        fetch.rising();
-        decode.rising(if_id);
-        execute.rising(id_ex);
-        writeback.rising(mem_wb);
-
-        stalled = decode.needs_stall();
-        squashed = check_misprediction();
-    }
-
     // compares what execute found against where fetch actually went
     bool check_misprediction()
     {
@@ -193,74 +358,6 @@ private:
         return false;
     }
 
-    // a squash beats a stall, since a stalled instruction from the wrong
-    // path is going away anyway
-    void falling_edge()
-    {
-        // nothing ahead of memory moves while it is still working
-        if (waiting)
-        {
-            falling_edge_waiting();
-            return;
-        }
-
-        update_predictor();
-
-        if (squashed)
-        {
-            falling_edge_squashed();
-            return;
-        }
-
-        if (stalled)
-        {
-            falling_edge_stalled();
-            return;
-        }
-
-        fetch.falling(if_id);
-        decode.falling(id_ex);
-        execute.falling(ex_mem);
-        memory_stage.falling(mem_wb);
-        writeback.falling();
-    }
-
-    // memory is still working, so the front end holds everything it has
-    // and a NOP goes to writeback so the back end keeps draining
-    void falling_edge_waiting()
-    {
-        fetch.falling_frozen();
-        memory_stage.falling(mem_wb);
-        writeback.falling();
-    }
-
-    // fetch and decode hold still, and a NOP goes downstream so the rest
-    // keeps draining
-    void falling_edge_stalled()
-    {
-        fetch.falling_frozen();
-        decode.falling_bubble(id_ex);
-
-        execute.falling(ex_mem);
-        memory_stage.falling(mem_wb);
-        writeback.falling();
-    }
-
-    // throw away what fetch and decode were holding and start over at the
-    // real target
-    void falling_edge_squashed()
-    {
-        Instruction bubble;
-        if_id.write(bubble);
-        id_ex.write(bubble);
-
-        execute.falling(ex_mem);
-        memory_stage.falling(mem_wb);
-        writeback.falling();
-
-        hart.set_program_counter(redirected_to);
-    }
-
     // runs on every branch, not just the mispredicted ones
     void update_predictor()
     {
@@ -279,6 +376,25 @@ private:
         }
 
         fetch.branch_predictor().update(in_execute.pc, outcome.taken);
+    }
+
+    // another HART's start_hart lands here rather than when it was
+    // asked for, so this HART's own stages never see its PC change
+    // partway through a clock. it starts fetching next rising edge
+    void apply_start_request()
+    {
+        if (!hart.has_pending_start())
+        {
+            return;
+        }
+
+        hart.apply_pending_start();
+
+        // whatever was in flight came from before the HART was dormant,
+        // so none of it should run
+        Instruction bubble;
+        if_id.write(bubble);
+        id_ex.write(bubble);
     }
 
     void swap_latches()

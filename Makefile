@@ -6,7 +6,7 @@
 #           provides a sanitizer target for catching undefined behavior.
 
 CXX       = g++
-CXXFLAGS  = -std=c++17 -Wall -Wextra -Werror -g
+CXXFLAGS  = -std=c++20 -Wall -Wextra -Werror -g -pthread
 ASANFLAGS = -fsanitize=undefined
 
 SRC_DIR   = src
@@ -32,7 +32,9 @@ TESTS = $(BUILD_DIR)/test_ram \
         $(BUILD_DIR)/test_pipeline \
         $(BUILD_DIR)/test_cache \
         $(BUILD_DIR)/test_mmu \
-        $(BUILD_DIR)/test_coherency
+        $(BUILD_DIR)/test_coherency \
+		$(BUILD_DIR)/test_syscalls \
+		$(BUILD_DIR)/test_threading
 
 CONFIG_SOURCES = $(SRC_DIR)/resolve_config.cpp \
                  $(SRC_DIR)/config_convert.cpp \
@@ -130,6 +132,12 @@ $(BUILD_DIR)/test_mmu: $(TEST_DIR)/test_mmu.cpp $(MEMORY_SOURCES) $(SRC_DIR)/csr
 $(BUILD_DIR)/test_coherency: $(TEST_DIR)/test_coherency.cpp $(MEMORY_SOURCES) $(MACHINE_SOURCES) $(SRC_DIR)/util.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_coherency.cpp
 
+$(BUILD_DIR)/test_syscalls: $(TEST_DIR)/test_syscalls.cpp $(PIPELINE_SOURCES) $(MEMORY_SOURCES) $(MACHINE_SOURCES) $(SRC_DIR)/util.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_syscalls.cpp
+
+$(BUILD_DIR)/test_threading: $(TEST_DIR)/test_threading.cpp $(SRC_DIR)/threaded_machine.cpp $(PIPELINE_SOURCES) $(MEMORY_SOURCES) $(MACHINE_SOURCES) $(SRC_DIR)/util.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_DIR)/test_threading.cpp
+
 vm: $(BUILD_DIR)/vm
 
 test: $(TESTS)
@@ -172,6 +180,10 @@ test: $(TESTS)
 	./$(BUILD_DIR)/test_mmu
 	@echo
 	./$(BUILD_DIR)/test_coherency
+	@echo
+	./$(BUILD_DIR)/test_syscalls
+	@echo
+	./$(BUILD_DIR)/test_threading
 
 asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_ram_asan $(TEST_DIR)/test_ram.cpp
@@ -194,6 +206,8 @@ asan: | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_cache_asan $(TEST_DIR)/test_cache.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_mmu_asan $(TEST_DIR)/test_mmu.cpp
 	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_coherency_asan $(TEST_DIR)/test_coherency.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_syscalls_asan $(TEST_DIR)/test_syscalls.cpp
+	$(CXX) $(CXXFLAGS) $(ASANFLAGS) -o $(BUILD_DIR)/test_threading_asan $(TEST_DIR)/test_threading.cpp
 	./$(BUILD_DIR)/test_ram_asan
 	@echo
 	./$(BUILD_DIR)/test_util_asan
@@ -233,6 +247,10 @@ asan: | $(BUILD_DIR)
 	./$(BUILD_DIR)/test_mmu_asan
 	@echo
 	./$(BUILD_DIR)/test_coherency_asan
+	@echo
+	./$(BUILD_DIR)/test_syscalls_asan
+	@echo
+	./$(BUILD_DIR)/test_threading_asan
 
 clean:
 	rm -rf $(BUILD_DIR)

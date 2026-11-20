@@ -1,12 +1,12 @@
 /**
  * Name: Philip Marino
- * Date: November 13, 2026
+ * Date: November 19, 2026
  * Synopsis: The machine's core file. A Machine owns the physical memory,
  *           the shared level 3 cache, the coherency bus, and the HARTs
- *           that run against them. Each HART owns the state that belongs
- *           to it alone: its registers, its program counter, its control
- *           and status registers, its own two cache levels, and the seam
- *           every one of its memory accesses goes through.
+ *           that run against them. It also holds the state the whole
+ *           machine shares: whether it has been told to exit, where
+ *           output goes, and the lock that keeps two HARTs from
+ *           interleaving their characters.
  */
 
 #pragma once
@@ -21,7 +21,9 @@
 #include "register_file.cpp"
 
 #include <cstdint>
+#include <cstdio>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 // why a HART stopped. these are the values hart_status reports
@@ -34,6 +36,27 @@ enum ParkReason
     PARK_FETCH_PAGE_FAULT = 4,
     PARK_ILLEGAL_INSTRUCTION = 5,
     PARK_ACCESS_FAULT = 6
+};
+
+const uint32_t REGISTER_A0 = 10;
+const uint32_t REGISTER_A3 = 13;
+
+// what start_hart asked for, held until the falling edge so the target's
+// own stages do not see it change partway through a clock
+struct PendingStart
+{
+    bool waiting;
+    uint32_t pc;
+    uint32_t satp;
+    uint32_t argument;
+
+    PendingStart()
+        : waiting(false),
+          pc(0),
+          satp(0),
+          argument(0)
+    {
+    }
 };
 
 class Hart
@@ -54,7 +77,8 @@ public:
           mmu(),
           seam(),
           parked(false),
-          reason(PARK_RUNNING)
+          reason(PARK_RUNNING),
+          pending()
     {
         // the levels are built from the bottom up, since each one needs
         // the one below it
@@ -71,8 +95,8 @@ public:
             l1.reset(new Cache(config.l1_cache, memory, below, LATENCY_L1));
             below = l1.get();
 
-            // level 1 is what signs up with the bus, and a snoop that
-            // reaches it carries on into this HART's private level 2
+            // only level 1 answers snoops, since it is the one holding
+            // what this HART is actually working on
             if (bus != 0)
             {
                 bus->attach(l1.get());
@@ -81,7 +105,7 @@ public:
 
         // below is now the highest level there is, or null with no cache
         mmu.reset(new MMU(memory, below, csrs, config.mmu_enabled,
-                          config.tlb_slots, config.tlb_eviction, bus));
+                          config.tlb_slots, config.tlb_eviction));
 
         seam.reset(new MemorySeam(memory, below, *mmu, bus));
     }
@@ -181,6 +205,42 @@ public:
         reason = PARK_RUNNING;
     }
 
+    /*
+     * start_hart runs on the calling HART's rising edge but changes this
+     * HART's PC and registers, so what it asked for waits here until the
+     * falling edge. This HART begins fetching on the next rising edge.
+     */
+    void request_start(uint32_t entry_pc, uint32_t satp_value, uint32_t argument)
+    {
+        pending.waiting = true;
+        pending.pc = entry_pc;
+        pending.satp = satp_value;
+        pending.argument = argument;
+    }
+
+    bool has_pending_start() const
+    {
+        return pending.waiting;
+    }
+
+    void apply_pending_start()
+    {
+        if (!pending.waiting)
+        {
+            return;
+        }
+
+        pc = pending.pc;
+        csrs.write(CSR_SATP, pending.satp);
+        regs.write(REGISTER_A3, pending.argument);
+        regs.write(REGISTER_A0, pending.argument);
+
+        parked = false;
+        reason = PARK_RUNNING;
+
+        pending.waiting = false;
+    }
+
 private:
     uint32_t id;
     uint32_t pc;
@@ -198,6 +258,8 @@ private:
 
     bool parked;
     ParkReason reason;
+
+    PendingStart pending;
 };
 
 class Machine
@@ -207,14 +269,17 @@ public:
         : mem(config.memory_size),
           bus(config.coherency),
           l3(),
-          harts()
+          harts(),
+          halted(false),
+          code(0),
+          io_mutex(),
+          output(stdout)
     {
         // level 3 is shared, so the machine owns it rather than any one
         // HART
         if (config.cache_levels >= 3)
         {
             l3.reset(new Cache(config.l3_cache, mem, 0, LATENCY_L3));
-            l3->mark_shared();
         }
 
         // each HART holds references into itself, so the vector holds
@@ -264,6 +329,63 @@ public:
         return bus;
     }
 
+    // true once the exit syscall has run or every HART has stopped
+    bool is_halted() const
+    {
+        return halted;
+    }
+
+    int32_t exit_code() const
+    {
+        return code;
+    }
+
+    // the first reason to halt is the one whose code the machine exits
+    // with, the same way the first reason to park is the one that sticks
+    void halt(int32_t with_code)
+    {
+        if (halted)
+        {
+            return;
+        }
+
+        halted = true;
+        code = with_code;
+    }
+
+    // with nothing left running there is nothing to wait for
+    bool all_harts_parked() const
+    {
+        for (uint32_t i = 0; i < harts.size(); i += 1)
+        {
+            if (!harts[i]->is_parked())
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // putchar and getchar hold this so characters from two HARTs do not
+    // interleave partway through
+    std::mutex &io_lock()
+    {
+        return io_mutex;
+    }
+
+    // where putchar writes, which is standard output unless -o named a
+    // file
+    void set_output(FILE *destination)
+    {
+        output = destination;
+    }
+
+    FILE *output_file()
+    {
+        return output;
+    }
+
 private:
     RAM mem;
 
@@ -272,4 +394,10 @@ private:
 
     std::unique_ptr<Cache> l3;
     std::vector<std::unique_ptr<Hart>> harts;
+
+    bool halted;
+    int32_t code;
+
+    std::mutex io_mutex;
+    FILE *output;
 };

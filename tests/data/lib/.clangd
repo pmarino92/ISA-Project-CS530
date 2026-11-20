@@ -1,0 +1,101 @@
+# .clangd — place at the repository root.
+#
+# Scope matters: the emulator itself is HOST code (x86) and must keep the
+# host target. Only the RISC-V test programs get the rv32ima target, so the
+# cross-compile flags are gated behind a path match.
+#
+# Adjust "tests/" and the sysroot path to match your layout.
+
+---
+# ---------------------------------------------------------------------------
+# RISC-V test programs: the C sources you compile into test ELF files.
+# ---------------------------------------------------------------------------
+#If:
+# PathMatch: [tests/.*, testprogs/.*, riscv/.*]
+
+CompileFlags:
+  Add:
+    - --target=riscv32-unknown-elf
+    - -march=rv32ima
+    - -mabi=ilp32
+    - -mno-relax
+    - --include-directory=./
+    - --sysroot=/home/smarz/.local/rv32/sysroot
+    - -isystem=/home/smarz/.local/rv32/sysroot/usr/include
+
+    # Freestanding: these programs talk to the VM through ECALL, not an OS.
+    # - -ffreestanding
+    # - -fno-builtin
+
+    # IMPORTANT: without a RISC-V sysroot, clangd silently falls back to the
+    # host (x86) system headers, which reintroduces 64-bit long, the wrong
+    # size_t, and x86 builtins. Suppress them.
+    #
+    # If you DO have a cross toolchain, delete -nostdlibinc and uncomment
+    # the --sysroot / -isystem lines below instead.
+    # - -nostdlibinc
+    # - --sysroot=/opt/riscv/riscv32-unknown-elf
+    # - -isystem/opt/riscv/riscv32-unknown-elf/include
+
+  Remove:
+    # Strip host-specific machine flags that a parent config or
+    # compile_commands.json may have injected.
+    - -m*
+    - -march=*
+    - -mtune=*
+    - -mcpu=*
+    - --target=*
+
+  # Uncomment if a build system records a host compiler for these files.
+  # Compiler: clang
+
+Diagnostics:
+  UnusedIncludes: Strict
+  MissingIncludes: Strict
+
+---
+# ---------------------------------------------------------------------------
+# Everything else (the emulator itself) keeps the host target. This block is
+# mostly a no-op; it exists to document the intent and to hold host-side
+# tweaks so nobody adds them globally by mistake.
+# ---------------------------------------------------------------------------
+If:
+  PathExclude: [tests/.*, testprogs/.*, riscv/.*]
+
+CompileFlags:
+  Add:
+    - -std=c++23
+
+Diagnostics:
+  UnusedIncludes: Strict
+
+# ---------------------------------------------------------------------------
+# Notes
+#
+# 1. compile_commands.json beats all of this. If the test programs are built
+#    by a Makefile, run `bear -- make` (or `compiledb make`) once and clangd
+#    will use the real per-file flags; the Add/Remove blocks above then become
+#    unnecessary.
+#
+# 2. For a GCC cross toolchain, let clangd interrogate the driver for its
+#    include paths. That is a clangd ARGUMENT, not a .clangd key. In VS Code
+#    settings.json:
+#
+#      "clangd.arguments": [
+#        "--query-driver=/opt/riscv/bin/riscv*-unknown-elf-*"
+#      ]
+#
+#    clangd refuses to query arbitrary drivers without this allow-list.
+#
+# 3. Verify the target actually took effect by hovering __riscv_xlen, or add
+#    a temporary line to a test file:
+#
+#      _Static_assert(__riscv_xlen == 32, "clangd is not targeting rv32");
+#
+#    A red squiggle there means the flags are not reaching that file.
+#
+# 4. Inline asm and standalone .S/.s files get little to no semantic checking
+#    from clangd, and -march=rv32ima does not police instructions written in
+#    assembly. Your VM's own illegal-instruction handling remains the only
+#    real enforcement when -m or -a are disabled.
+# ---------------------------------------------------------------------------

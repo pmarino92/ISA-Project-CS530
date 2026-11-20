@@ -15,8 +15,6 @@
 #include "machine.cpp"
 #include "util.cpp"
 
-#include <cstdint>
-
 // six instruction types plus a seventh for anything machine does not support
 enum InstructionType
 {
